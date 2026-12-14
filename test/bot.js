@@ -30,6 +30,7 @@ export class Bot {
     const wantKeys = c => ready(c) && g.has(o, 'keys') && (!lacking(c).length || keyFor(c));
     const wants = c => wantPlace(c) || wantSvc(c) || wantKeys(c);
     if (pad) {
+      if (pad.fire != null && g.versus && g.t - p.threw > g.arm) { const foe = g.players.find(q => g.side(q) !== g.side(p)); this.do({ a: 'grab', id: pad.id }); return this.do({ a: 'drop', to: { t: 'friend', id: foe.id } }); }
       if (pad.fire != null) return this.do({ a: 'next' });
       if (wantPlace(pad)) return this.do({ a: 'place', id: slip ? PLACES[Math.floor(this.rand() * 8)].id : pad.truth.place });
       if (wantSvc(pad)) return this.do({ a: 'svc', s: need(pad).find(s => !pad.svcs.includes(s)) });
@@ -39,7 +40,7 @@ export class Bot {
       }
       return this.do({ a: 'next' });
     }
-    const c = near.filter(i => i.kind === 'card' && i.fire == null && wants(i)).sort((a, b) => a.left - b.left)[0];
+    const c = near.filter(i => i.kind === 'card' && i.fire == null && wants(i) && !(g.versus && i.left < 6)).sort((a, b) => a.left - b.left)[0];
     if (c) return this.do({ a: 'tap', id: c.id });
     const k = near.find(i => i.kind === 'key' && i.loc.t !== 'hook' && g.covers(o, 'keys', i.half));
     if (k) return this.do({ a: 'tap', id: k.id });

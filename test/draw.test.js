@@ -15,7 +15,7 @@ globalThis.document = { createElement: canvas }; globalThis.Path2D = class {};
 const dir = mkdtempSync(join(tmpdir(), 'nd-draw-')), root = new URL('..', import.meta.url).pathname;
 cpSync(join(root, 'public'), dir, { recursive: true }); cpSync(join(root, 'shared'), join(dir, 'shared'), { recursive: true }); writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
 const load = f => import(pathToFileURL(join(dir, f)));
-const { View } = await load('view.js'), { Game } = await load('shared/sim.js'), { Practice } = await load('shared/practice.js'), { DEALS } = await load('shared/content.js');
+const { View } = await load('view.js'), { Game } = await load('shared/sim.js'), { Practice } = await load('shared/practice.js'), { DEALS, MODES, LEVELS, TWISTS, LIVES } = await load('shared/content.js');
 const { Bot, rng } = await import('./bot.js');
 const SIZES = [[390, 844], [320, 568], [1280, 800], [844, 390], [768, 1024]], safe = { t: 47, r: 0, b: 34, l: 0 };
 
@@ -23,6 +23,7 @@ test('no moment of any night fails to draw', () => {
   let drawn = 0;
   for (let seed = 0; seed < 36; seed++) {
     const rand = rng(seed + 9), n = 1 + seed % 6, g = new Game(rand); for (let i = 0; i < n; i++) g.addPlayer('p' + i, 'P' + i);
+    const can = MODES.filter(m => m.need <= n); g.rules = { mode: can[(seed / 6 | 0) % can.length].id, level: LEVELS[seed % 3].id, len: 170, lives: LIVES[seed % 3].id, twists: TWISTS.filter(() => rand() < .25).map(t => t.id) };
     g.night = 1 + seed % 8; g.deals = DEALS.filter(() => rand() < .4).map(d => d.id); g.start();
     const v = new View(canvas()); v.resize(...SIZES[seed % 5], safe); for (const s of v.warm(g.snapshot('p0').players)) v.night({ ...s, at: 0 }, 0, 0, null);
     const bots = g.players.slice(1).map(p => new Bot(g, p.id, { rand })), me = 'p0'; let t = 0;

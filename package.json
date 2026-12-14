@@ -9,7 +9,7 @@
     "build": "./build.sh",
     "apps": "./build.sh && cap sync",
     "test:p2p": "node test/p2p.js",
-    "test": "node --test test/sim.test.js test/net.test.js test/practice.test.js test/features.test.js test/draw.test.js"
+    "test": "node --test test/sim.test.js test/net.test.js test/practice.test.js test/features.test.js test/modes.test.js test/draw.test.js"
   },
   "engines": {
     "node": ">=20"

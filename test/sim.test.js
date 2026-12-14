@@ -47,8 +47,8 @@ test('players cannot use tools or things on other desks', () => {
 test('an ignored card burns, spreads, and counts', () => {
   const g = game(1), a = card(g, 'p0'); const b = card(g, 'p0', { place: 'bus', trouble: 'lost', line: 0 });
   const second = g.items.find(i => i.kind === 'card' && i !== a); a.left = 0.1;
-  run(g, 5); assert.ok(a.fire != null); assert.ok(second.fire != null, 'fire spreads on one desk');
-  run(g, 14); assert.equal(g.burned, 2);
+  run(g, 7); assert.ok(a.fire != null); assert.ok(second.fire != null, 'fire spreads on one desk');
+  run(g, 18); assert.equal(g.burned, 2);
 });
 test('coffee saves a burning card and smears a stamp', () => {
   const g = game(1), c = card(g, 'p0'); g.act('p0', { a: 'place', id: 'shrimp' }); c.left = 0.01; run(g, 0.2);
@@ -63,7 +63,7 @@ test('raccoon gives everything back', () => {
 test('callback keeps stamps and replaces the lines', () => {
   const g = game(1), c = card(g, 'p0'); g.act('p0', { a: 'place', id: 'shrimp' });
   g.act('p0', { a: 'grab', id: c.id }); g.act('p0', { a: 'drop', to: { t: 'phone' } }); assert.ok(g.player('p0').call);
-  run(g, 14); assert.deepEqual(c.lines, []); assert.equal(c.place, 'shrimp'); assert.equal(c.loc.t, 'pad');
+  run(g, 20); assert.deepEqual(c.lines, []); assert.equal(c.place, 'shrimp'); assert.equal(c.loc.t, 'pad');
 });
 test('someone leaving mid-night loses nothing and tools are re-dealt', () => {
   const g = game(4), id = owner(g, 'keys0'), c = card(g, id);

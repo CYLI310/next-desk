@@ -3,7 +3,7 @@
 import { Game } from './sim.js';
 
 const ME = 'you', DOT = 'dot';
-const CALL = ['MY HOROSCOPE SAID STAY HOME', 'MY COUSIN IS INSIDE THE CLAW MACHINE', "I'M RIGHT UNDER THE BIG SHRIMP", 'MY PHONE IS ON TWO PERCENT'];
+const CALL = ['MY HOROSCOPE SAID STAY HOME', 'MY COUSIN IS STUCK IN THE CLAW MACHINE', "I'M UNDER THE GIANT SHRIMP", 'MY PHONE IS ON TWO PERCENT'];
 const does = (a, k, v) => h => h.do?.a === a && (k == null || h.do[k] === v);
 const tab = t => h => h.tab === t;
 const thing = id => h => h.item === id;
@@ -43,7 +43,7 @@ const STEPS = [
   { say: 'THERE THEY GO. THE KEY RIDES THE BELT BACK WHEN THE TRUCK IS DONE', at: () => [], ok: () => false, no: 'GIVE THE TRUCK A SECOND',
     done: (g, p) => g.helped === 1 && p.age > 4 },
   { say: 'SOME NIGHTS THE TOOLS MOVE. NOW YOU HAVE THE RULEBOOK. TAP THE CARD I SENT',
-    enter: (g, p) => { g.rot = 1; g.say('EVERYONE SWAP TOOLS'); p.card = p.make({ place: 'horse', trouble: 'fight', line: 0 }, ["I'M SITTING ON A VERY SMALL HORSE", 'TWO DADS ARE SWINGING OVER ONE PARKING SPOT'], { place: 'horse' }); },
+    enter: (g, p) => { g.rot = 1; g.say('EVERYONE SWAP TOOLS'); p.card = p.make({ place: 'horse', trouble: 'fight', line: 0 }, ["I'M SITTING ON THE COIN HORSE", 'TWO DADS ARE FIGHTING OVER A PARKING SPOT'], { place: 'horse' }); },
     at: (g, p) => [thing(p.card.id)], ok: (m, g, p) => m.a === 'tap' && m.id === p.card.id, no: 'THE CARD. IT COMES AROUND AGAIN IF YOU MISS IT',
     done: (g, p) => p.onMyPad() },
   { say: 'FIND THEIR PROBLEM IN THE BOOK. STAMP EVERYONE IT LISTS', think: 9, pad: true,
@@ -58,7 +58,7 @@ const STEPS = [
       return g.helped === 2;
     } },
   { say: 'OOPS. I SAT ON THAT ONE TOO LONG. TAP YOUR COFFEE TO THROW IT ON THE FIRE',
-    enter: (g, p) => { p.card = p.make({ place: 'bus', trouble: 'badpark', line: 2 }, ["I MISSED THE LAST 14. I'M ON THE BENCH", 'THERE IS A MINIVAN IN THE SHOE STORE'], { place: 'bus', svcs: ['tow'], fire: 1, notes: [{ n: 3, ink: 1 }] }); p.mug.loc = { t: 'slot', o: ME, i: 0 }; g.emit('ignite', { id: p.card.id }); },
+    enter: (g, p) => { p.card = p.make({ place: 'bus', trouble: 'badpark', line: 2 }, ["I'M AT THE BUS STOP", 'THERE IS A CAR IN THE SHOE STORE'], { place: 'bus', svcs: ['tow'], fire: 1, notes: [{ n: 3, ink: 1 }] }); p.mug.loc = { t: 'slot', o: ME, i: 0 }; g.emit('ignite', { id: p.card.id }); },
     at: (g, p) => [thing(p.mug.id)], ok: (m, g, p) => m.a === 'tap' && (m.id === p.mug.id || m.id === p.card.id) && g.reach(p.card, ME), no: 'WHEN THE FIRE IS ON YOUR BELT, TAP THE COFFEE',
     done: (g, p) => p.card.fire == null },
   { say: 'SAVED. COFFEE SMEARS A STAMP, SO SOMEBODY HAS TO STAMP IT AGAIN', at: () => [], ok: () => false, no: 'THAT IS ALL I KNOW', done: (g, p) => p.age > 4.5 },

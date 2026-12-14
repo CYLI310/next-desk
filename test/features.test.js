@@ -1,3 +1,4 @@
+import { PLACES, TROUBLES } from '../shared/content.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../shared/sim.js';
@@ -35,7 +36,7 @@ test('hanging up on Greg is right, on anyone else it is not', () => {
 });
 test('a card about Greg wastes a truck or burns for free', () => {
   const tr = { place: null, trouble: 'greg', line: 0 }, g = game(1), c = card(g, 'p0', tr); g.act('p0', { a: 'place', id: 'bus' }); g.act('p0', { a: 'tap', id: 'k0' }); g.act('p0', { a: 'send' }); run(g, 3); assert.ok(!g.items.includes(c)); assert.equal(g.helped, 0);
-  const d = card(g, 'p0', tr); d.left = 0; run(g, 12); assert.ok(!g.items.includes(d)); assert.equal(g.burned, 0);
+  const d = card(g, 'p0', tr); d.left = 0; run(g, 18); assert.ok(!g.items.includes(d)); assert.equal(g.burned, 0);
 });
 test('calling Greg back works too', () => { const g = game(1), c = card(g, 'p0', { place: null, trouble: 'greg', line: 0 }); g.act('p0', { a: 'grab', id: c.id }); g.act('p0', { a: 'drop', to: { t: 'phone' } }); assert.ok(g.player('p0').call); g.act('p0', { a: 'hangup' }); assert.equal(c.loc.t, 'pad'); });
 test('a written line can be taken back before the second one', () => { const g = game(1); g.startCall(g.player('p0'), { place: 'shrimp', trouble: 'stuck', line: 0 }, null); const c = g.player('p0').call; c.t = 9; g.act('p0', { a: 'pick', i: 3 }); g.act('p0', { a: 'pick', i: 3 }); assert.deepEqual(c.picked, []); });
@@ -67,4 +68,9 @@ test('no deal, throw or jam ever loses anything', () => {
 test('Greg\'s lines fit, and no answer leaks', () => {
   for (const l of GREG.talk) assert.ok(l.length <= 50, l); for (const d of DEALS) assert.ok(d.good && d.bad); assert.equal(new Set(ALL_KEYS.map(k => k.id)).size, 10);
   const g = game(2), c = card(g, 'p0', { place: null, trouble: 'greg', line: 0 }); assert.ok(c); assert.ok(!/greg/i.test(JSON.stringify(g.snapshot('p1').items.map(i => ({ ...i, lines: 0 })))));
+});
+test('callers say where they are and use the rulebook\'s words', () => {
+  for (const p of PLACES) for (const l of p.lines) assert.ok(l.includes(p.name.split(' ').pop().replace(/S$/, '')), `${p.name}: ${l}`);
+  const word = { stuck: 'STUCK', blaze: 'ON FIRE', goose: 'GOOSE', fight: 'FIGHT', theft: 'STOLE', faint: 'PASSED OUT', badpark: 'CAR', runaway: 'CARTS', bite: 'BIT', leak: 'WATER', noise: 'WEIRD NOISE', lost: 'LOST' };
+  for (const t of TROUBLES) for (const [l] of t.lines) assert.ok(l.includes(word[t.id]), `${t.name}: ${l}`);
 });

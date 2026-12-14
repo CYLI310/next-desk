@@ -50,12 +50,12 @@ wss.on('connection', ws => {
       if (rooms.size >= MAX_ROOMS) return sock.send({ e: 'error', text: 'Every room is in use. Try again in a minute.' });
       do code = newCode(); while (rooms.has(code));
       const r = new Room(code); rooms.set(code, r);
-      for (let i = 0; i < BOTS; i++) { r.game.addPlayer('bot' + i, 'BOT ' + (i + 1)); r.bots.push(new Bot(r.game, 'bot' + i, { pace: 2 })); }
       if (process.env.NIGHT && BOTS) r.game.night = +process.env.NIGHT;
     }
     const r = rooms.get(code);
     if (!r) return sock.send({ e: 'error', text: `There is no room ${code.slice(0, 8)}. Check the code with your friend.` });
     if (r.join(sock, m)) room = r;
+    if (BOTS && !r.bots.length) for (let i = 0; i < BOTS; i++) { r.game.addPlayer('bot' + i, 'BOT ' + (i + 1)); r.bots.push(new Bot(r.game, 'bot' + i, { pace: 2 })); } // after the first person, who gets to pick the rules
   });
   ws.on('close', () => room?.drop(sock));
   ws.on('error', () => {});
@@ -77,6 +77,6 @@ setInterval(() => {
 setInterval(() => wss.clients.forEach(ws => { if (!ws.alive) return ws.terminate(); ws.alive = false; ws.ping(); }), 15_000);
 
 server.listen(PORT, () => {
-  console.log(`Next Desk is open:\n  this computer   http://localhost:${PORT}`);
+  console.log(`Whose 911? is open:\n  this computer   http://localhost:${PORT}`);
   for (const a of Object.values(networkInterfaces()).flat()) if (a.family === 'IPv4' && !a.internal) console.log(`  same wifi       http://${a.address}:${PORT}`);
 });

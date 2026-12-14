@@ -1,10 +1,10 @@
-# Next Desk
+# Whose 911?
 
 A co-op 911 dispatch game for 1 to 6 people, in any browser. One conveyor belt runs through everybody's screen. No voice chat needed: the incident card is how you talk.
 
 ## Play
 
-**https://cyli310.github.io/next-desk/** Open a room, send the link. New players can press PRACTICE, on the menu or while waiting in the room.
+**https://cyli310.github.io/next-desk/** Open a room, send the link. The first visit starts a short practice shift by itself, and PRACTICE on the menu brings it back.
 
 There is no game server behind that page. The browser of whoever opens the room runs it, and friends connect to it directly:
 
@@ -13,6 +13,17 @@ There is no game server behind that page. The browser of whoever opens the room 
 - Some mobile carriers, offices, schools and VPNs block direct connections. Try another network, or run the server below. A TURN server of your own can be added at the top of `public/net.js`.
 - The free [PeerJS](https://peerjs.com) broker introduces the browsers to each other. The game itself does not pass through it.
 
+Whoever opens the room picks the rules:
+
+| | |
+|---|---|
+| ALL TOGETHER | One team, one night at a time, a little harder each night. |
+| ENDLESS NIGHT | One team, until too many cards burn. |
+| EVERYONE FOR THEMSELVES | Points for every truck you send. A burning card costs whoever touched it last. 2 or more players. |
+| TEAM AGAINST TEAM | Two halves of the room on the same belt. 4 or more players. |
+
+EASY has few calls and no accidents. NORMAL starts quiet and adds one kind of trouble at a time. HARD has everything from the first night. MORE RULES sets the length, how many cards may burn, and twists such as LIGHTS OUT or FAST BELT.
+
 ## iPhone and Android apps
 
 `ios/` and `android/` wrap the same game with [Capacitor](https://capacitorjs.com). App players and browser players share rooms. The apps add the phone's share sheet, keep the screen awake, and on Android make the back gesture ask twice during a room.
@@ -20,11 +31,11 @@ There is no game server behind that page. The browser of whoever opens the room 
 ```bash
 npm install
 npm run apps              # copies the current game into both apps
-npx cap open ios          # then press Run in Xcode
+open ios/App/App.xcodeproj  # scheme "Whose 911", then press Run
 npx cap open android      # then press Run in Android Studio
 ```
 
-Run `npm run apps` again after every change to the game. Running on a real iPhone needs your Apple ID chosen under Signing & Capabilities in Xcode. Publishing needs an Apple Developer account for the App Store and a Google Play developer account for Play.
+The Xcode project copies the current game in on every build. For Android, run `npm run apps` again after a change. Running on a real iPhone needs your Apple ID chosen under Signing & Capabilities in Xcode. Publishing needs an Apple Developer account for the App Store and a Google Play developer account for Play.
 
 ## Run it with a server instead
 
@@ -40,7 +51,7 @@ Open http://localhost:3911. Rooms then live on the server, nobody has to stay, a
 - The map, the rulebook and the truck keys sit on different desks. With four or more players they get torn in half.
 - A caller says four things. You can write down two. If you pick badly, drop the card on a phone to call back.
 - Stamp the place, stamp who goes, clip on matching keys, send. Wrong truck, wrong place: the card comes back.
-- A card that runs out of time burns, and lights the ones next to it. Coffee saves it but smears a stamp. Five lost and the night is over.
+- A card that runs out of time burns, and lights the ones next to it. Coffee saves it but smears a stamp. Five lost and the night is over, unless the room chose another number.
 - Cards waiting for one of your tools glow, and the tool opens by itself once the card is on your desk.
 - Drop a card, a key or a coffee on a friend's name to throw it at them. Coffee puts out a burning card and ruins any other.
 - When the belt jams, everybody holds it. More hands, faster.
@@ -65,6 +76,6 @@ Keyboard: `1`-`4` pick a line, `Space` answers, `Enter` passes the card on, `S` 
 ```bash
 npm test                  # rules, server, practice shift, and drawing thousands of screens
 npm run test:p2p          # browser to browser, needs Chrome
-node test/balance.js 1.3 decaf,coon  # how often bots survive each night, with those purchases
+node test/balance.js 3.5 slip=.15 level=normal  # how slow, sloppy players get on, night by night
 BOTS=2 npm start          # fill rooms with simulated players
 ```

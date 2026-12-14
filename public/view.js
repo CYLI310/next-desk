@@ -1,7 +1,7 @@
 // Draws one player's stretch of the machine and reports what can be pressed.
 import { C, SVC_INK, DPR, text, block, measure, fit, wordStamp, canvas, hash, stamp } from './ink.js';
 import { icon, keyArt, slab, sprite } from './art.js';
-import { PLACES, TROUBLES, SERVICES, SERVICE_NAME, NOTES, INKS, MAX_BURNED, KEYS, ALL_KEYS } from './shared/content.js';
+import { PLACES, TROUBLES, SERVICES, SERVICE_NAME, NOTES, INKS, MAX_BURNED, CREWS, KEYS, ALL_KEYS } from './shared/content.js';
 
 const mod = (a, n) => ((a % n) + n) % n;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -43,7 +43,8 @@ export class View {
   at(x, y) { for (let i = this.hits.length - 1; i >= 0; i--) if (inBox(this.hits[i], x, y, this.hits[i].m || 0)) return this.hits[i]; return null; }
   me(s) { return s.players.find(p => p.id === s.you); }
   seat(s) { return s.players.findIndex(p => p.id === s.you); }
-  who(s, fn) { return s.players.filter(p => p.id !== s.you && p.tools.some(t => t.startsWith(fn))).map(p => p.name).join(' OR '); }
+  versus(s) { const m = s.rules?.mode; return m === 'potato' || m === 'crews' ? m : null; }
+  who(s, fn) { const me = this.me(s), v = this.versus(s); return s.players.filter(p => p.id !== s.you && v !== 'potato' && (!v || p.crew === me.crew) && p.tools.some(t => t.startsWith(fn))).map(p => p.name).join(' OR '); }
   nextTo(s, d) { return s.players[mod(this.seat(s) + d, s.players.length)]; }
 
   dirOf(s) { if (s.v) this.dir = Math.sign(s.v); return this.dir || 1; }
@@ -121,7 +122,7 @@ export class View {
     g.save(); g.translate(x, y - (glow && now - this.nudge < .9 ? Math.abs(Math.sin((now - this.nudge) * 10)) * h * .12 : 0)); g.rotate(r);
     if (glow) for (const [q, col] of [[h * .15 + 1, C.ink], [h * (.105 + Math.sin(now * 5) * .022), '#ffd24a']]) { g.fillStyle = col; slab(g, -w / 2 - q, -h / 2 - q, w + q * 2, h + q * 2, it.id); g.fill(); }
     g.fillStyle = 'rgba(20,5,25,.45)'; slab(g, -w / 2 + 4, -h / 2 + 5, w, h, it.id); g.fill();
-    g.fillStyle = it.wet ? '#e3d3c4' : C.card; slab(g, -w / 2, -h / 2, w, h, it.id); g.fill();
+    g.fillStyle = it.wet ? '#e3d3c4' : C.card; slab(g, -w / 2, -h / 2, w, h, it.id); g.fill(); this.blame(this.snap, it, -w / 2, -h / 2, h * .3);
     this.fuse(-w / 2 + 8, -h / 2 + 8, w - 16, it.f, it.s, now, 4);
     const p = h * .5;
     if (it.place) this.slam(it.id + it.place, now, () => icon(g, it.place, -w / 2 + p * .62, h * .1, p, C.ink));
@@ -149,8 +150,8 @@ export class View {
   // ---- whole screen ----
   night(s, now, dt, pointer) {
     if (!!s.coach !== !!this.coached) { this.coached = !!s.coach; this.L = layout(this.W, this.H, this.safe, this.coached); this.pos.clear(); }
-    const g = this.ctx, L = this.L, u = L.u; this.hits = []; this.clear(); g.save();
-    if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt); g.translate((hash(now * 60 | 0) - .5) * this.shake * 26, (hash((now * 60 | 0) + 5) - .5) * this.shake * 20); }
+    const g = this.ctx, L = this.L, u = L.u; this.snap = s; this.hits = []; this.clear(); g.save();
+    if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt); g.translate((hash(now * 60 | 0) - .5) * this.shake * 13, (hash((now * 60 | 0) + 5) - .5) * this.shake * 10); }
     const me = this.me(s), seat = this.seat(s), n = s.players.length;
     const tools = me.tools.map(t => t.replace(/\d/, '')); if (!tools.includes(this.tab)) this.tab = tools[0]; this.turnPage(s, tools);
     const padCard = this.pad(s), short = padCard && this.wants(s, padCard) === 'keys' ? this.lacking(padCard) : [], free = v => s.items.some(i => i.k === 'key' && i.svc === v && i.l.t === 'hook');
@@ -219,13 +220,14 @@ export class View {
   }
 
   strip(s, now) {
-    const g = this.ctx, L = this.L, b = L.strip, n = s.players.length, w = b.w / n; g.fillStyle = C.ink; g.fillRect(b.x - (b.x === L.x ? L.x : 0), 0, b.w + L.x, b.y + b.h);
+    const g = this.ctx, L = this.L, b = L.strip, n = s.players.length, w = b.w / n; g.fillStyle = C.ink; g.fillRect(0, 0, b.w > L.w - 2 ? this.W : b.x + b.w, b.y + b.h);
     s.players.forEach((p, i) => {
-      const x = b.x + i * w, mine = p.id === s.you, ink = INKS[p.ink]; g.fillStyle = mine ? C.lamp : p.on ? '#f2921d' : '#7c5a58'; slab(g, x + 2, b.y + 3, w - 4, b.h - 6, i + 3, 1.5); g.fill();
+      const x = b.x + i * w, mine = p.id === s.you, ink = INKS[p.ink]; const vs = this.versus(s); g.fillStyle = !p.on ? '#7c5a58' : vs === 'crews' ? CREWS[p.crew].fill : mine ? C.lamp : '#f2921d'; slab(g, x + 2, b.y + 3, w - 4, b.h - 6, i + 3, 1.5); g.fill(); if (vs === 'crews' && mine) { g.strokeStyle = '#fff'; g.lineWidth = 4; g.stroke(); }
       const big = b.h > 40, z = Math.min(9.5 * L.u, 12), f1 = fit(p.name, Math.min(13 * L.u + 2, 18), w - 28, 20, 6).size, ny = big ? b.y + 7 : b.y + b.h * .42 - f1 / 2;
       g.fillStyle = ink; g.beginPath(); g.arc(x + 12, ny + f1 / 2, 4.5, 0, 7); g.fill(); text(g, p.name, x + 21, ny, f1, C.ink, { weight: 1.25 });
-      const t = p.on ? (s.jam != null && p.pull ? 'PULLING!' : p.tools.map(t => t.replace(/\d/, '')).join(' ')) : 'GONE?'; if (big) text(g, t, x + 9, ny + f1 + 6, fit(t, z, w - 40, 20, 5).size, C.ink, { weight: 1 });
+      const t = p.on ? (s.jam != null && p.pull ? 'PULLING!' : vs === 'potato' ? `${p.pts} POINTS` : p.tools.map(t => t.replace(/\d/, '')).join(' ')) : 'GONE?'; if (big) text(g, t, x + 9, ny + f1 + 6, fit(t, z, w - 40, 20, 5).size, C.ink, { weight: 1 });
       if (p.ring) icon(g, 'phone', x + w - 15, b.y + b.h * .36, 20 + 3 * Math.sin(now * 30), SVC_INK.fire, Math.sin(now * 40) * .2);
+      else if (p.busy && w < 170) icon(g, 'phone', x + w - 13, b.y + b.h * .34, 17, C.ink);
       else if (p.busy) text(g, 'ON CALL', x + w - 7, b.y + b.h * .48, Math.min(9, 8.5 * L.u), SVC_INK.fire, { align: 'right', weight: 1.1 });
       if (!mine) this.hit({ x, y: 0, w, h: b.y + b.h }, { do: { a: 'poke', to: p.id }, zone: 'friend', id: p.id });
       if (p.hand && !mine) { g.fillStyle = ink; g.beginPath(); g.arc(x + 6 + p.hand[0] * (w - 12), b.y + b.h - 6, 3.4, 0, 7); g.fill(); }
@@ -239,13 +241,24 @@ export class View {
   }
   radioLine(s, now) {
     const g = this.ctx, L = this.L, b = L.radio; g.fillStyle = '#42204b'; g.fillRect(b.x - (L.tall ? L.x : 0), L.tall ? b.y : 0, b.w + L.x * 2, L.tall ? b.h : b.y + b.h);
-    const m = Math.max(0, Math.ceil(s.left)), tm = `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, z = b.h * .42; text(g, tm, b.x + 10, b.y + (b.h - z) / 2, z, C.lamp, { weight: 1.2 });
-    const bx = b.x + b.w - 10; for (let i = 0; i < MAX_BURNED; i++) { const q = b.h * .46, lit = i < s.burned; icon(g, 'flame', bx - (MAX_BURNED - i - .5) * q * .92, b.y + b.h / 2, q, lit ? '#ff5a3c' : '#7a4a80'); }
-    const r = s.radio, x = b.x + 18 + measure('0:00', z) + 4, w = b.w - (x - b.x) - b.h * .46 * .92 * MAX_BURNED - 20;
+    const m = s.left == null ? s.t || 0 : Math.max(0, Math.ceil(s.left)), vs = this.versus(s), tm = `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, z = b.h * .42; text(g, tm, b.x + 10, b.y + (b.h - z) / 2, z, C.lamp, { weight: 1.2 });
+    const bx = b.x + b.w - 10, most = s.rules?.lives || MAX_BURNED, q = b.h * .46 * Math.min(1, 5.4 / most); let used = q * .92 * most;
+    if (vs) used = this.standing(s, vs, bx, b); else for (let i = 0; i < most; i++) icon(g, 'flame', bx - (most - i - .5) * q * .92, b.y + b.h / 2, q, i < s.burned ? '#ff5a3c' : '#7a4a80');
+    const r = s.radio, x = b.x + 18 + measure('0:00', z) + 4, w = b.w - (x - b.x) - used - 20;
     if (r && now - r.at < 7) block(g, r.text, x, b.y + 3, Math.min(13, b.h * .36), w, b.h - 6, r.good ? '#9df0b4' : '#ffb39c', { middle: true, min: 6, weight: 1.05 });
-    else text(g, `NIGHT ${s.night}`, x, b.y + b.h * .34, b.h * .3, '#c79ad0');
+    else text(g, s.left == null ? '' : `${vs ? 'ROUND' : 'NIGHT'} ${s.night}`, x, b.y + b.h * .34, b.h * .3, '#c79ad0');
   }
 
+  // Against each other: where you stand, in place of the flames nobody is counting. Returns the width it took.
+  standing(s, vs, right, b) {
+    const me = this.me(s), g = this.ctx;
+    if (vs === 'potato') { const at = 1 + s.players.filter(p => p.pts > me.pts).length, t = `${['', '1ST', '2ND', '3RD', '4TH', '5TH', '6TH'][at]} OF ${s.players.length}`, z = b.h * .34; text(g, t, right, b.y + (b.h - z) / 2, z, at === 1 ? '#ffd24a' : '#fff', { align: 'right', weight: 1.2 }); return measure(t, z) + 6; }
+    const z = b.h * .34, sum = c => s.players.filter(p => p.crew === c).reduce((a, p) => a + p.pts, 0); let x = right;
+    for (const c of [1 - me.crew, me.crew]) { const t = `${c === me.crew ? 'US' : 'THEM'} ${sum(c)}`, w = measure(t, z) + 14; g.fillStyle = CREWS[c].fill; slab(g, x - w, b.y + b.h * .2, w, b.h * .6, c + 4, 1.5); g.fill(); text(g, t, x - w / 2, b.y + (b.h - z) / 2, z, C.ink, { align: 'center', weight: 1.25 }); x -= w + 6; }
+    return right - x;
+  }
+  // A corner in the ink of whoever touched this card last. They pay if it burns.
+  blame(s, it, x, y, q) { const p = s && this.versus(s) && s.players.find(p => p.id === it.last); if (!p) return; const g = this.ctx; g.fillStyle = INKS[p.ink]; g.beginPath(); g.moveTo(x, y); g.lineTo(x + q, y); g.lineTo(x, y + q); g.closePath(); g.fill(); }
   coachLine(s, now) {
     const g = this.ctx, b = this.L.radio, c = s.coach, dot = s.players.find(p => p.name === 'DOT' && p.id !== s.you); g.fillStyle = '#ffd24a'; g.fillRect(0, b.y, this.W, b.h + 2);
     const skip = { x: b.x + b.w - 62, y: b.y + b.h / 2 - 23, w: 54, h: 44 }; this.button(skip, 'SKIP', { size: 13 }); this.hit(skip, { do: { a: 'skip' }, m: 4 });
@@ -296,7 +309,7 @@ export class View {
   }
 
   bigCard(it, b, s, now) {
-    const g = this.ctx, k = b.h / 172; g.fillStyle = 'rgba(42,16,48,.5)'; slab(g, b.x + 6, b.y + 7, b.w, b.h, it.id); g.fill(); g.fillStyle = it.wet ? '#eadccd' : C.card; slab(g, b.x, b.y, b.w, b.h, it.id); g.fill();
+    const g = this.ctx, k = b.h / 172; g.fillStyle = 'rgba(42,16,48,.5)'; slab(g, b.x + 6, b.y + 7, b.w, b.h, it.id); g.fill(); g.fillStyle = it.wet ? '#eadccd' : C.card; slab(g, b.x, b.y, b.w, b.h, it.id); g.fill(); this.blame(s, it, b.x, b.y, b.h * .15);
     if (it.wet) { g.strokeStyle = '#b98a62'; g.lineWidth = 5; g.beginPath(); g.ellipse(b.x + b.w * .78, b.y + b.h * .35, b.h * .2, b.h * .19, 0, .4, 6.1); g.stroke(); }
     this.hit(b, { item: it.id, kind: 'card', zone: 'pad', big: true });
     const sz = 17 * k; this.fuse(b.x + 12, b.y + 14 * k, b.w - 42 - measure(String(it.s), sz), it.f, it.s, now, 6 * k); text(g, String(it.s), b.x + b.w - 10, b.y + 6 * k, sz, it.s <= 15 ? SVC_INK.fire : C.ink, { align: 'right', weight: 1.3 });
@@ -406,7 +419,7 @@ export class View {
 
   // Behind the menus: the machine running with nobody at the desks.
   idle(now, dt, y = null) {
-    this.hits = []; this.clear(); const g = this.ctx, h = clamp(this.H * .17, 80, 170), b = { x: 0, y: y ?? this.H * .3, w: this.W, h }, a = this.beltArt(b, now, dt, .05), gap = h * 1.65, n = Math.ceil(this.W / gap) + 2;
+    this.snap = null; this.hits = []; this.clear(); const g = this.ctx, h = clamp(this.H * .17, 80, 170), b = { x: 0, y: y ?? this.H * .3, w: this.W, h }, a = this.beltArt(b, now, dt, .05), gap = h * 1.65, n = Math.ceil(this.W / gap) + 2;
     const cast = [{ id: 'c1', k: 'card', place: 'shrimp', svcs: ['fire'], done: [], keys: [], notes: [{ n: 0, ink: 0 }], f: .7, s: 44, fire: null }, { id: 'k2', k: 'key', svc: 'fire' }, { id: 'r1', k: 'raccoon', ate: 1, hits: 0 }, { id: 'c2', k: 'card', place: 'gorilla', svcs: ['police', 'medic'], done: [], keys: [], notes: [], f: .1, s: 3, fire: .5 }, { id: 'm0', k: 'mug' }, { id: 'c3', k: 'card', place: null, svcs: [], done: [], keys: [], notes: [{ n: 1, ink: 1 }], f: .9, s: 60, fire: null }, { id: 'k7', k: 'key', svc: 'critter' }];
     const off = this.roll, first = Math.floor(-off / gap) - 1; for (let i = first; i <= first + n + 1; i++) this.thing(cast[mod(i, cast.length)], i * gap + off, a.y + a.h / 2, a.h * .76, now);
   }

@@ -1,6 +1,6 @@
 {
   "appId": "io.github.cyli310.nextdesk",
-  "appName": "Next Desk",
+  "appName": "Whose 911?",
   "webDir": "_site",
   "backgroundColor": "#f2921d",
   "ios": { "contentInset": "never", "scrollEnabled": false }

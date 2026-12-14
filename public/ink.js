@@ -54,8 +54,8 @@ function strokeText(g, s, size, weight) {
   g.lineCap = 'round'; g.lineJoin = 'round';
   for (const ch of up(s)) {
     const gl = G[ch] || G['?'], r = hash(i * 31 + ch.charCodeAt(0) * 7 + s.length);
-    g.save(); g.translate(x + gl[0] * k / 2, size / 2 + (r - .5) * size * .07); g.rotate((hash(i * 17 + 3) - .5) * .07);
-    const q = k * (.96 + hash(i + 99) * .08); g.scale(q, q); g.translate(-gl[0] / 2, -3); g.lineWidth = weight * (0.9 + r * .25); g.stroke(PATHS[G[ch] ? ch : '?']); g.restore();
+    g.save(); g.translate(x + gl[0] * k / 2, size / 2 + (r - .5) * size * .03); g.rotate((hash(i * 17 + 3) - .5) * .035);
+    const q = k * (.98 + hash(i + 99) * .04); g.scale(q, q); g.translate(-gl[0] / 2, -3); g.lineWidth = weight * (0.9 + r * .25); g.stroke(PATHS[G[ch] ? ch : '?']); g.restore();
     x += (gl[0] + GAP) * k; i++;
   }
 }
@@ -126,9 +126,9 @@ export function wordStamp(word, size, color) {
 }
 // Text as a DOM node, for menus. Screen readers get the real words.
 export function label(s, size, color = C.ink, { maxW = 1e9, weight, align = 'left' } = {}) {
-  const f = fit(s, size, maxW), lh = f.size * 1.42, w = Math.max(...f.lines.map(l => measure(l, f.size))) + f.size * .6, h = f.lines.length * lh + f.size * .2;
+  const f = fit(s, size, maxW - size * .6), lh = f.size * 1.42, w = Math.max(...f.lines.map(l => measure(l, f.size))) + f.size * .6, h = f.lines.length * lh + f.size * .2;
   const c = canvas(w * DPR, h * DPR), g = c.getContext('2d'); g.scale(DPR, DPR);
   f.lines.forEach((l, i) => text(g, l, align === 'center' ? w / 2 : f.size * .3, f.size * .3 + i * lh, f.size, color, { weight, align }));
-  c.style.width = w + 'px'; c.style.height = h + 'px'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', s); return c;
+  c.style.width = w + 'px'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', s); return c;
 }
 export { hash };

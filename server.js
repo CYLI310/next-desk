@@ -63,6 +63,9 @@ wss.on('connection', ws => {
 // Test rooms only.
 function cheat(g, m) {
   if (m.rot != null) g.rot = m.rot; if (m.night) g.night = m.night; if (m.e) g.trigger(m.e); if (m.end) g.t = g.len;
+  if (m.greg) { const p = g.players.find(p => !p.id.startsWith('bot')); p.ring = null; g.startCall(p, { place: null, trouble: 'greg', line: 0 }, null); }
+  if (m.deals) g.deals = m.deals;
+  if (m.splash) { const p = g.players.find(p => !p.id.startsWith('bot')), it = g.items.find(i => i.kind === 'mug'); it.loc = { t: 'hand', o: 'bot0' }; g.player('bot0').threw = -99; g.toss(it, 'bot0', p.id); }
   if (m.burn) g.items.filter(i => i.kind === 'card').forEach(c => { c.left = Math.min(c.left, m.burn); });
 }
 

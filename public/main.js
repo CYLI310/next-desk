@@ -1,6 +1,6 @@
 import { setDPR, label, C } from './ink.js';
 import { View, inBox } from './view.js';
-import { INKS } from './shared/content.js';
+import { INKS, DEALS } from './shared/content.js';
 import * as snd from './sound.js';
 import { dial, hosting } from './net.js';
 import { Practice } from './shared/practice.js';
@@ -31,7 +31,7 @@ const el = (tag, o = {}, ...kids) => { const e = document.createElement(tag); fo
 const inner = () => Math.min(innerWidth - 36, 460);
 const btn = (t, fn, cls = '', size = 19) => el('button', { type: 'button', class: 'b ' + cls, 'aria-label': t, onclick: () => { snd.wake(); snd.play('thunk', .6); fn(); } }, label(t, size, cls.includes('go') ? C.lamp : C.ink, { weight: 1.3 }));
 function show() {
-  const want = prac ? 'night' : learned ? 'learned' : connecting && !room ? 'wait' : !room ? 'menu' + err : !snap ? 'wait' : snap.phase === 'night' ? 'night' : snap.phase === 'report' ? 'report' + snap.players.map(p => p.id + p.on) : 'lobby' + snap.players.map(p => p.id + p.on + p.prac);
+  const want = prac ? 'night' : learned ? 'learned' : connecting && !room ? 'wait' : !room ? 'menu' + err : !snap ? 'wait' : snap.phase === 'night' ? 'night' : snap.phase === 'report' ? 'report' + snap.players.map(p => p.id + p.on + p.vote) : 'lobby' + snap.players.map(p => p.id + p.on + p.prac);
   if (want === screen) return; screen = want; document.body.classList.toggle('playing', want === 'night'); ui.replaceChildren(); idleY = null;
   if (want === 'night') return; const scroll = ui.scrollTop;
   if (want === 'learned') graduate(); else if (want.startsWith('menu')) menu(); else if (want === 'wait') ui.append(label('CONNECTING', 24)); else if (want.startsWith('lobby')) lobby(); else report(); ui.append(muteBtn); ui.scrollTop = scroll;
@@ -42,7 +42,7 @@ function graduate() {
   const back = () => { learned = false; screen = ''; show(); };
   ui.append(label('DOT WENT HOME', Math.min(76, (innerWidth - 40) / 8.6), C.ink, { weight: 1.35 }), gapForBelt(), el('div', { class: 'two' },
     el('div', { class: 'col' }, ...(snap ? [btn('BACK TO THE ROOM', back, 'go', 20)] : [btn('TO THE REAL PHONES', back, 'go', 20)]), btn('PRACTICE AGAIN', () => { learned = false; practice(); }, '', 15)),
-    el('div', { class: 'col' }, ...['She left a note. "Five burned cards and the night is over."', '"If a card came to you with the wrong lines on it, drop it on your phone and call them back."', '"You can stamp HURRY or HUH? on a card before you pass it. That is how you talk here."', '"The raccoon is not staff."'].map(t => label(t.replaceAll('"', ''), 14.5, C.ink, { maxW: inner(), weight: 1.05 })))));
+    el('div', { class: 'col' }, ...['She left a note. "Five burned cards and the night is over."', '"If a card came to you with the wrong lines on it, drop it on your phone and call them back."', '"You can stamp HURRY or HUH? on a card before you pass it. That is how you talk here."', '"Drop something on a friend\'s name and you throw it at them. Even coffee. Mostly coffee."', '"If it is Greg, hang up."'].map(t => label(t.replaceAll('"', ''), 14.5, C.ink, { maxW: inner(), weight: 1.05 })))));
 }
 function menu() {
   const name = el('input', { id: 'name', maxlength: 10, placeholder: 'YOUR NAME', 'aria-label': 'Your name', autocomplete: 'nickname', value: localStorage.getItem('nd-name') || '' });
@@ -65,14 +65,22 @@ function lobby() {
   const s = btn(LINK, share, 'grow'); s.id = 'share'; const n = snap.players.length;
   ui.append(label(`ROOM ${room.code}`, Math.min(80, (innerWidth - 40) / 7.4, innerHeight * .13), C.ink, { weight: 1.35 }), gapForBelt(), el('div', { class: 'two' },
     el('div', { class: 'col' }, ...people(), hosting ? label(`This room runs on your device. Keep ${APP ? 'the app' : 'this page'} open until you are all done.`, 13.5, C.ink, { maxW: inner(), weight: 1.1 }) : null, el('div', { class: 'row' }, s, btn(n > 1 ? 'START THE NIGHT' : 'START ALONE', () => send({ a: 'start' }), 'go grow')), el('div', { class: 'row' }, btn(firstTime() ? 'FIRST TIME? PRACTICE' : 'PRACTICE', practice, 'grow', 15), btn('LEAVE', leave, '', 14))),
-    el('div', { class: 'col' }, ...['Answer the phone. Write down where they are and what is wrong.', 'One desk has the map, one has the rulebook, one has the truck keys. Pass the card along the belt until all three have had it.', 'Cards have a fuse. Burning cards set fire to their neighbours. Coffee puts them out and smears a stamp.', 'Tap a friend at the top of the screen to ring their bell.'].map(t => label(t, 13.5, C.ink, { maxW: inner(), weight: 1.05 })))));
+    el('div', { class: 'col' }, ...['Answer the phone. Write down where they are and what is wrong.', 'One desk has the map, one has the rulebook, one has the truck keys. Pass the card along the belt until all three have had it.', 'Cards that need you glow. Cards have a fuse, and burning ones set fire to their neighbours. Coffee puts them out and smears a stamp.', 'Friends sit along the top of the screen. Tap one to ring their bell. Drop a card, a key or a coffee on one to throw it at them.'].map(t => label(t, 13.5, C.ink, { maxW: inner(), weight: 1.05 })))));
 }
-const DEEDS = { hotPotato: n => `PASSED ON ${n} BURNING CARD${n > 1 ? 'S' : ''}`, doused: n => `WASTED ${n} COFFEE${n > 1 ? 'S' : ''} ON FIRES`, shooed: n => `SLAPPED THE RACCOON ${n} TIME${n > 1 ? 'S' : ''}`, sent: n => `SENT ${n} TRUCK RUN${n > 1 ? 'S' : ''}`, calls: n => `TOOK ${n} CALL${n > 1 ? 'S' : ''}`, stamps: n => `STAMPED ${n} TIME${n > 1 ? 'S' : ''}`, passed: n => `PUSHED ${n} THING${n > 1 ? 'S' : ''} NEXT DOOR` };
-function deedOf(id) { const all = snap.deeds, mine = all.find(d => d.id === id)?.d || {}; let best = null, top = -1; for (const k in DEEDS) { if (!mine[k]) continue; const sum = all.reduce((a, d) => a + (d.d[k] || 0), 0), v = mine[k] / sum + (k === 'hotPotato' ? .3 : k === 'doused' ? .15 : k === 'passed' ? -.3 : 0); if (v > top) { top = v; best = k; } } return best ? DEEDS[best](mine[best]) : 'WATCHED THE BELT GO BY'; }
+const DEEDS = { hotPotato: n => `PASSED ON ${n} BURNING CARD${n > 1 ? 'S' : ''}`, doused: n => `WASTED ${n} COFFEE${n > 1 ? 'S' : ''} ON FIRES`, shooed: n => `SLAPPED THE RACCOON ${n} TIME${n > 1 ? 'S' : ''}`, sent: n => `SENT ${n} TRUCK RUN${n > 1 ? 'S' : ''}`, calls: n => `TOOK ${n} CALL${n > 1 ? 'S' : ''}`, stamps: n => `STAMPED ${n} TIME${n > 1 ? 'S' : ''}`, threw: n => `THREW ${n} THING${n > 1 ? 'S' : ''} AT FRIENDS`, gregs: n => `HUNG UP ON GREG${n > 1 ? ` ${n} TIMES` : ''}`, pulled: n => `FREED THE BELT${n > 1 ? ` ${n} TIMES` : ''}`, passed: n => `PUSHED ${n} THING${n > 1 ? 'S' : ''} NEXT DOOR` };
+function deedOf(id) { const all = snap.deeds, mine = all.find(d => d.id === id)?.d || {}; let best = null, top = -1; for (const k in DEEDS) { if (!mine[k]) continue; const sum = all.reduce((a, d) => a + (d.d[k] || 0), 0), v = mine[k] / sum + (k === 'hotPotato' ? .3 : k === 'doused' || k === 'gregs' || k === 'threw' ? .15 : k === 'passed' ? -.3 : 0); if (v > top) { top = v; best = k; } } return best ? DEEDS[best](mine[best]) : 'WATCHED THE BELT GO BY'; }
+// City Hall's catalogue. Squares in each player's ink show who wants what.
+function catalogue() {
+  if (!snap.offer?.length) return []; const mine = snap.players.find(p => p.id === snap.you)?.vote;
+  return [label(snap.players.length > 1 ? 'CITY HALL WILL PAY FOR ONE OF THESE. VOTE' : 'CITY HALL WILL PAY FOR ONE OF THESE', 17, C.ink, { maxW: innerWidth - 40, weight: 1.2 }), el('div', { class: 'two deals' }, ...snap.offer.map(id => {
+    const d = DEALS.find(x => x.id === id); return el('button', { type: 'button', class: 'deal' + (mine === id ? ' on' : ''), 'aria-pressed': String(mine === id), 'aria-label': `${d.name}. ${d.good} But: ${d.bad}`, onclick: () => { snd.wake(); snd.play('thunk', .6); send({ a: 'vote', id }); } },
+      label(d.name, 19, C.ink, { maxW: inner() - 40, weight: 1.3 }), el('p', {}, d.good), el('p', { class: 'bad' }, d.bad), el('span', { class: 'votes' }, ...snap.players.filter(p => p.vote === id).map(p => el('i', { style: `background:${INKS[p.ink]}` }))));
+  }))];
+}
 function report() {
   const w = snap.won, big = Math.min(72, (innerWidth - 40) / 8.2);
   ui.append(el('div', { class: 'col wide' }, label(w ? `NIGHT ${snap.night} DONE` : 'ALL BURNED UP', big, C.ink, { weight: 1.35 }), label(`${snap.helped} HELPED. ${snap.burned} LOST. ${snap.points} POINTS, ${snap.total} SO FAR`, 17, C.ink, { maxW: innerWidth - 40, weight: 1.15 }),
-    el('div', { class: 'row' }, btn(w ? `NIGHT ${snap.night + 1}` : `TRY NIGHT ${snap.night} AGAIN`, () => send({ a: 'start' }), 'go grow', 22), btn('LEAVE', leave, '', 14)),
+    ...catalogue(), el('div', { class: 'row' }, btn(w ? `NIGHT ${snap.night + 1}` : `TRY NIGHT ${snap.night} AGAIN`, () => send({ a: 'start' }), 'go grow', 22), btn('LEAVE', leave, '', 14)),
     el('div', { class: 'two' }, el('div', { class: 'col' }, ...snap.players.map(p => el('div', { class: 'who' }, el('i', { style: `background:${INKS[p.ink]}` }), label(`${p.name} ${deedOf(p.id)}`, 14.5, C.ink, { maxW: inner() - 30, weight: 1.1 })))), el('div', { class: 'log' }, ...snap.log.map(l => el('p', { class: l.good ? 'good' : '' }, l.text))))));
 }
 
@@ -101,7 +109,8 @@ function effects(fx, old, snap) {
     const mine = f.o === me || f.to === me || f.o == null; if (f.k === 'poke' && f.to !== me) { if (f.from === me) snd.play('clink', .6); continue; } if (f.k === 'nope' && !mine) continue;
     snd.play(f.k, mine ? 1 : .22);
     if (f.k === 'poke') { view.shake = .4; buzz(80); const p = snap.players.find(p => p.id === f.from); lastRadio = { text: `${p?.name || 'SOMEONE'} RINGS YOUR BELL!`, good: true, at: performance.now() / 1000 }; }
-    if (f.k === 'radio') lastRadio = { text: f.text, good: f.good, at: performance.now() / 1000 }; if (f.k === 'nope') { lastRadio = { text: f.text, good: false, at: performance.now() / 1000 }; view.shake = .2; }
+    if (f.k === 'radio') lastRadio = { text: f.text, good: f.good, at: performance.now() / 1000 }; if (f.k === 'nope') { lastRadio = { text: f.text, good: false, at: performance.now() / 1000 }; view.shake = .2; view.nudge = performance.now() / 1000; }
+    if (f.k === 'event' && f.e === 'jam') { snd.play('jam'); view.shake = .5; buzz([90, 40, 90]); } if (f.k === 'unjam') { view.shake = .3; buzz(60); } if (f.k === 'catch' && f.o === me) { view.shake = .15; buzz(40); }
     if (f.k === 'ash') view.shake = .45; if (f.k === 'thunk' && mine) { view.shake = Math.max(view.shake, .09); buzz(12); }
   }
   snap.radio = lastRadio; const ph = snap.phase === 'night', meP = snap.players.find(p => p.id === me); snd.ring(ph && !!meP?.ring); if (ph && meP?.ring && !old?.players?.find(p => p.id === me)?.ring) buzz([60, 60, 60]);
@@ -114,23 +123,41 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && (h
 // ---- hands ----
 let handAt = 0; const night = () => now()?.phase === 'night';
 const point = e => ({ x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse' });
-cv.addEventListener('pointerdown', e => { if (!night() || down) return; snd.wake(); e.preventDefault(); pointer = point(e); try { cv.setPointerCapture(e.pointerId); } catch { } const h = view.at(pointer.x, pointer.y); down = { id: e.pointerId, x: pointer.x, y: pointer.y, h, drag: false }; });
+cv.addEventListener('pointerdown', e => { if (!night() || down) return; snd.wake(); e.preventDefault(); pointer = point(e); try { cv.setPointerCapture(e.pointerId); } catch { } const h = view.at(pointer.x, pointer.y); down = { id: e.pointerId, x: pointer.x, y: pointer.y, h, drag: false }; if (h?.pull) send({ a: 'pull', on: true }); });
 cv.addEventListener('pointermove', e => {
   if (!night()) return; if (down && e.pointerId !== down.id) return; pointer = point(e); const t = performance.now(); if (t - handAt > 120) { handAt = t; send({ a: 'hand', x: +(pointer.x / innerWidth).toFixed(2), y: +(pointer.y / innerHeight).toFixed(2) }); }
   if (down && !down.drag && down.h?.item && down.h.kind !== 'raccoon' && Math.hypot(pointer.x - down.x, pointer.y - down.y) > 9) { down.drag = true; send({ a: 'grab', id: down.h.item }); }
+  if (down?.drag) aim();
 });
 function release(e, cancel) {
   if (!down || e.pointerId !== down.id) return; const d = down; down = null; if (!night()) return; pointer = point(e);
-  if (d.drag) return send({ a: 'drop', to: cancel ? { t: 'belt', x: .5 } : target(pointer.x, pointer.y, d.h.item) });
+  view.aim = null; if (d.h?.pull) return send({ a: 'pull', on: false });
+  if (d.drag) { view.dropAt = { x: pointer.x, y: pointer.y }; return send({ a: 'drop', to: cancel ? { t: 'belt', x: .5 } : target(pointer.x, pointer.y, d.h.item).to }); }
   if (cancel) return; const h = d.h; if (!h || !inBox(view.at(pointer.x, pointer.y) === h ? h : { x: d.x - 25, y: d.y - 25, w: 50, h: 50 }, pointer.x, pointer.y)) return;
   if (h.tab) { view.tab = h.tab; snd.play('paper'); } else if (h.item) { if (!h.big || now().items.find(i => i.id === h.item)?.fire != null) send({ a: 'tap', id: h.item }); } else if (h.do) send(h.do);
 }
 cv.addEventListener('pointerup', e => release(e)); cv.addEventListener('pointercancel', e => release(e, true)); cv.addEventListener('contextmenu', e => e.preventDefault());
+// Where something let go here would end up, and the box to light up.
 function target(x, y, id) {
-  const b = view.L.belt; for (let i = view.hits.length - 1; i >= 0; i--) { const h = view.hits[i]; if (!inBox(h, x, y, h.m || 0) || h.item === id) continue; if (h.zone === 'belt') return h.item && h.kind === 'card' ? { t: 'on', id: h.item, x: x / view.W } : { t: 'belt', x: x / view.W }; if (h.zone === 'slot') return { t: 'slot', i: h.i }; if (['pad', 'phone', 'hook', 'chute'].includes(h.zone)) return { t: h.zone }; }
-  return y < b.y + b.h + 10 ? { t: 'belt', x: x / view.W } : { t: 'none' };
+  const b = view.L.belt, belt = { to: { t: 'belt', x: x / view.W }, box: b };
+  for (let i = view.hits.length - 1; i >= 0; i--) {
+    const h = view.hits[i]; if (!inBox(h, x, y, h.m || 0) || h.item === id) continue;
+    if (h.zone === 'belt') return h.item && h.kind === 'card' ? { to: { t: 'on', id: h.item, x: x / view.W }, box: h } : belt;
+    if (h.zone === 'slot') return { to: { t: 'slot', i: h.i }, box: h }; if (h.zone === 'friend') return { to: { t: 'friend', id: h.id }, box: h };
+    if (['pad', 'phone', 'hook', 'chute'].includes(h.zone)) return { to: { t: h.zone }, box: h };
+  }
+  return y < b.y + b.h + 10 ? belt : { to: { t: 'none' }, box: null };
 }
-addEventListener('keydown', e => { if (!night() || e.repeat || e.metaKey || e.ctrlKey) return; snd.wake(); const n = +e.key; if (now().call && n >= 1 && n <= 4) send({ a: 'pick', i: n - 1 }); else if (e.code === 'Space') { e.preventDefault(); send({ a: 'answer' }); } else if (e.key === 'Enter' || e.key === 'ArrowRight') send({ a: 'next' }); else if (e.key.toLowerCase() === 's') send({ a: 'send' }); else if (e.key.toLowerCase() === 'm') setMute(!snd.muted); });
+function aim() {
+  const s = now(), it = s?.items?.find(i => i.id === down.h.item); if (!it) return view.aim = null; const a = target(pointer.x, pointer.y, it.id), to = a.to, at = to.t === 'pad' ? view.pad(s) : to.t === 'on' ? s.items.find(i => i.id === to.id) : to.t === 'slot' ? s.items.find(i => i.l.t === 'slot' && i.l.o === s.you && i.l.i === to.i) : null, card = at?.k === 'card' && at.id !== it.id ? at : null;
+  if (to.t === 'on' && (it.k === 'card' || (it.k === 'mug' && card?.fire == null))) a.box = view.L.belt;
+  const me = s.players.find(p => p.id === s.you), verb = { belt: 'BACK ON THE BELT', on: 'BACK ON THE BELT', pad: 'WORK ON IT', slot: 'PARK IT', phone: it.fire != null || me.ring ? '' : 'CALL THEM BACK', chute: me.tools.some(t => t.startsWith('keys')) ? 'SEND IT' : '', friend: s.arm > 0 ? 'YOUR ARM NEEDS A REST' : `THROW IT TO ${s.players.find(p => p.id === to.id)?.name}` };
+  if (it.k === 'mug') { Object.assign(verb, { pad: 'KEEP IT', slot: 'KEEP IT', phone: '', chute: '' }); if (card?.fire != null) verb[to.t] = 'PUT OUT THE FIRE'; else if (to.t === 'friend' && !(s.arm > 0)) verb.friend = verb.friend.replace('IT TO', 'COFFEE AT'); }
+  if (it.k === 'key') Object.assign(verb, { pad: card ? 'PUT IT ON THE CARD' : 'KEEP IT', slot: card ? 'PUT IT ON THE CARD' : 'KEEP IT', on: 'PUT IT ON THE CARD', hook: 'HANG IT UP', phone: '', chute: '' });
+  view.aim = { ...a, label: verb[to.t] || '' };
+}
+addEventListener('keydown', e => { if (!night() || e.repeat || e.metaKey || e.ctrlKey) return; snd.wake(); const n = +e.key; if (now().call && n >= 1 && n <= 4) send({ a: 'pick', i: n - 1 }); else if (e.code === 'Space') { e.preventDefault(); send({ a: 'answer' }); } else if (e.key === 'Enter' || e.key === 'ArrowRight') send({ a: 'next' }); else if (e.key.toLowerCase() === 's') send({ a: 'send' }); else if (e.key.toLowerCase() === 'h' && now().call) send({ a: 'hangup' }); else if (e.key.toLowerCase() === 'b') send({ a: 'pull', on: true }); else if (e.key.toLowerCase() === 'm') setMute(!snd.muted); });
+addEventListener('keyup', e => { if (night() && e.key.toLowerCase() === 'b') send({ a: 'pull', on: false }); });
 function setMute(v) { snd.mute(v); muteBtn.replaceChildren(label(v ? 'SOUND OFF' : 'SOUND ON', 11, C.ink, { weight: 1.2 })); muteBtn.setAttribute('aria-label', v ? 'Turn sound on' : 'Turn sound off'); } muteBtn.onclick = () => { snd.wake(); setMute(!snd.muted); }; setMute(snd.muted);
 
 // Android's back gesture starts at the screen edge, exactly where cards get dragged. Ask twice.

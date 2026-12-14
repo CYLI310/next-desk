@@ -8,20 +8,22 @@ export class Bot {
   do(m) { this.game.act(this.id, m); }
   move() {
     const g = this.game, o = this.id, p = g.player(o); if (!p || g.phase !== 'night') return;
+    if (g.jam != null) { if (!p.pull) this.do({ a: 'pull', on: true }); return; }
     const near = g.items.filter(i => g.reach(i, o)), pad = g.padCard(o), slip = this.rand() < this.slip;
-    const coon = near.find(i => i.kind === 'raccoon'); if (coon) return this.do({ a: 'tap', id: coon.id });
+    const coon = near.find(i => i.kind === 'raccoon' && (!i.staff || i.ate.length > 1)); if (coon) return this.do({ a: 'tap', id: coon.id });
     const hot = near.find(i => i.kind === 'card' && i.fire != null);
     if (hot && near.some(i => i.kind === 'mug')) return this.do({ a: 'tap', id: hot.id });
     if (p.call) {
+      if (p.call.truth.trouble === 'greg') { if (g.shown(p.call) >= 2) this.do({ a: 'hangup' }); return; }
       const tr = p.call.truth, good = p.call.lines.slice(0, g.shown(p.call)).map((l, i) => i).filter(i => !p.call.picked.includes(i) &&
         (PLACES.find(x => x.id === tr.place).lines.includes(p.call.lines[i]) || TROUBLES.find(x => x.id === tr.trouble).lines[tr.line][0] === p.call.lines[i]));
       if (good.length) this.do({ a: 'pick', i: slip ? 0 : good[0] });
       return;
     }
     if (p.ring) return this.do({ a: 'answer' });
-    const need = c => g.book[c.truth.trouble].filter(s => !c.done.includes(s));
-    const wantPlace = c => !c.place && g.covers(o, 'map', half(PLACES, c.truth.place));
-    const wantSvc = c => !need(c).every(s => c.svcs.includes(s)) && g.covers(o, 'book', half(TROUBLES, c.truth.trouble));
+    const need = c => (g.book[c.truth.trouble] || ['medic']).filter(s => !c.done.includes(s));
+    const wantPlace = c => c.truth.place && !c.place && g.covers(o, 'map', half(PLACES, c.truth.place));
+    const wantSvc = c => c.truth.place && !need(c).every(s => c.svcs.includes(s)) && g.covers(o, 'book', half(TROUBLES, c.truth.trouble));
     const lacking = c => need(c).filter(s => !c.keys.some(k => g.item(k).svc === s));
     const ready = c => c.place && need(c).every(s => c.svcs.includes(s));
     const keyFor = c => near.find(i => i.kind === 'key' && lacking(c).includes(i.svc));

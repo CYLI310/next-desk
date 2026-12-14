@@ -34,10 +34,10 @@ const STEPS = [
     enter: (g, p) => { p.after(1.3, () => g.act(DOT, { a: 'svc', s: 'fire' })); p.after(2.4, () => g.act(DOT, { a: 'next' })); },
     at: (g, p) => [thing(p.card.id)], ok: (m, g, p) => m.a === 'tap' && m.id === p.card.id, no: 'WAIT FOR THE CARD, THEN TAP IT',
     done: (g, p) => p.onMyPad() },
-  { say: 'PRESS KEYS, THEN TAP THE KEY THAT MATCHES THE STAMP', pad: true,
+  { say: 'YOUR KEYS OPENED BY THEMSELVES. TAP THE ONE THAT MATCHES THE STAMP', pad: true,
     at: () => [thing('k2'), tab('keys')], ok: m => m.a === 'tap' && (m.id === 'k2' || m.id === 'k3'), no: 'MATCH THE STAMP. A FLAME NEEDS A FLAME KEY',
     done: (g, p) => p.card.keys.length },
-  { say: 'PLACE, STAMP, KEY. THAT IS A WHOLE CARD. SEND IT', pad: true,
+  { say: 'PLACE, STAMP, KEY. A WHOLE CARD TURNS THE BIG BUTTON RED. SEND IT', pad: true,
     at: () => [does('send'), tab('keys')], ok: m => m.a === 'send', no: 'IT IS READY. PRESS SEND',
     done: (g, p) => p.card.loc.t === 'out' },
   { say: 'THERE THEY GO. THE KEY RIDES THE BELT BACK WHEN THE TRUCK IS DONE', at: () => [], ok: () => false, no: 'GIVE THE TRUCK A SECOND',
@@ -76,7 +76,7 @@ export class Practice {
   after(dt, fn) { this.jobs.push({ t: dt, fn }); }
   onMyPad() { return this.g.padCard(ME) === this.card; }
   make(truth, lines, o) {
-    const c = { id: 'c9' + this.nextCard++, kind: 'card', truth, lines, place: null, svcs: [], done: [], keys: [], notes: [], left: 60, life: 80, fire: null, heat: 0, tries: 0, loc: { t: 'belt', p: 1.85 }, ...o };
+    const c = { id: 'c9' + this.nextCard++, kind: 'card', truth, lines, place: null, svcs: [], done: [], keys: [], notes: [], ruled: [], left: 60, life: 80, fire: null, heat: 0, tries: 0, loc: { t: 'belt', p: 1.85 }, ...o };
     this.g.items.push(c); return c;
   }
   // Dot picks the card up once it is well onto her side.

@@ -137,6 +137,25 @@ export const KEYS = [
   { id: 'k4', svc: 'medic', half: 1 }, { id: 'k5', svc: 'medic', half: 1 },
   { id: 'k6', svc: 'tow', half: 1 }, { id: 'k7', svc: 'critter', half: 1 },
 ];
+// Only on the belt once the team has picked the box of spare keys.
+export const SPARES = [{ id: 'k8', svc: 'tow', half: 1 }, { id: 'k9', svc: 'critter', half: 1 }];
+export const ALL_KEYS = [...KEYS, ...SPARES];
+
+// Greg has no emergency. Greg has never had an emergency.
+export const GREG = { id: 'greg', need: [], lines: [['', 'greg']], talk: [
+  "HI. IT'S GREG", "NOTHING'S WRONG. HOW ARE YOU THOUGH?", 'I MADE SOUP. IT IS MOSTLY CARROT', 'WHAT DO YOU THINK THE MOON WEIGHS?',
+  'I LEARNED A NEW WORD. IT IS GUSSET', 'DO YOU HAVE A FAVORITE SPOON? I HAVE TWO', 'REMEMBER ME? FROM YESTERDAY?', "IT'S QUIET AT MY PLACE. IS IT QUIET THERE?",
+  'I COUNTED MY STAIRS. FOURTEEN', 'SORRY, WRONG NUMBER. WAIT. NO. RIGHT NUMBER'] };
+
+// Between nights City Hall pays for one thing. Every one of them has a catch.
+export const DEALS = [
+  { id: 'decaf', name: 'CHEAP COFFEE', good: 'One more mug on the belt.', bad: 'A spill takes off every stamp.' },
+  { id: 'grease', name: 'A TUB OF GREASE', good: 'The belt never jams.', bad: 'It runs a lot faster.' },
+  { id: 'thick', name: 'THICKER CARDS', good: 'Fuses last 15 seconds longer.', bad: 'Once lit, they burn twice as fast.' },
+  { id: 'party', name: 'A NEW PHONE COMPANY', good: 'Callers say everything at once.', bad: 'Greg got the new number.' },
+  { id: 'coon', name: 'HIRE THE RACCOON', good: 'It swallows fires on the belt.', bad: 'It never leaves. It eats keys too.' },
+  { id: 'spare', name: 'A BOX OF SPARE KEYS', good: 'One more tow key, one more critter key.', bad: 'Every truck takes longer to come back.' },
+];
 // One ink per player, also told apart by name everywhere it is used.
 export const INKS = ['#c21f5b', '#0d6e8c', '#3f7d1f', '#6a3fb0', '#8a4b12', '#1c1c2e'];
 export const MAX_PLAYERS = 6;

@@ -41,8 +41,13 @@ Open http://localhost:3911. Rooms then live on the server, nobody has to stay, a
 - A caller says four things. You can write down two. If you pick badly, drop the card on a phone to call back.
 - Stamp the place, stamp who goes, clip on matching keys, send. Wrong truck, wrong place: the card comes back.
 - A card that runs out of time burns, and lights the ones next to it. Coffee saves it but smears a stamp. Five lost and the night is over.
+- Cards waiting for one of your tools glow, and the tool opens by itself once the card is on your desk.
+- Drop a card, a key or a coffee on a friend's name to throw it at them. Coffee puts out a burning card and ruins any other.
+- When the belt jams, everybody holds it. More hands, faster.
+- Greg has no emergency. Hang up on him. Hanging up on anyone else twice costs a card.
+- After each night the crew votes on one purchase from City Hall. Each one helps and hurts for the rest of the run.
 
-Keyboard: `1`-`4` pick a line, `Space` answers, `Enter` passes the card on, `S` sends, `M` mutes.
+Keyboard: `1`-`4` pick a line, `Space` answers, `Enter` passes the card on, `S` sends, `H` hangs up, hold `B` to pull a jammed belt, `M` mutes.
 
 ## Code
 
@@ -58,8 +63,8 @@ Keyboard: `1`-`4` pick a line, `Space` answers, `Enter` passes the card on, `S` 
 | `public/view.js`, `main.js` | Layout and drawing; input, menus, network. |
 
 ```bash
-npm test                  # rules, server, practice shift
+npm test                  # rules, server, practice shift, and drawing thousands of screens
 npm run test:p2p          # browser to browser, needs Chrome
-node test/balance.js 1.3  # how often bots survive each night
+node test/balance.js 1.3 decaf,coon  # how often bots survive each night, with those purchases
 BOTS=2 npm start          # fill rooms with simulated players
 ```

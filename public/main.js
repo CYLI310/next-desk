@@ -1,4 +1,4 @@
-import { setDPR, label, C } from './ink.js';
+import { setDPR, forget, canvas, label, C } from './ink.js';
 import { View, inBox } from './view.js';
 import { INKS, DEALS } from './shared/content.js';
 import * as snd from './sound.js';
@@ -14,7 +14,17 @@ const save = { get: k => { try { return sessionStorage.getItem(k); } catch { ret
 let shape = '';
 const measure = () => { const s = getComputedStyle($('safe')); return [innerWidth, innerHeight, Math.min(3, window.devicePixelRatio || 1), ...['Top', 'Right', 'Bottom', 'Left'].map(k => parseFloat(s['padding' + k]) || 0)]; };
 // Phones report the notch and the pixel ratio a moment after launch, with no resize event.
-const recheck = () => { if (measure().join() !== shape) resize(); };
+const recheck = () => {
+  if (blank()) { forget(); warmFor = ''; resize(); redo = true; } else if (measure().join() !== shape) resize();
+  if (redo && document.activeElement?.tagName !== 'INPUT') { redo = false; screen = ''; show(); }
+};
+// iOS can restart its graphics process at any time, which wipes every canvas already drawn and tells nobody.
+// So keep one painted square. It is copied before it is read, because a canvas that gets read may move to safer memory.
+let square = null, redo = false; const probe = canvas(1, 1).getContext('2d', { willReadFrequently: true });
+function blank() {
+  const lost = square && (probe.clearRect(0, 0, 1, 1), probe.drawImage(square, 0, 0, 1, 1), !probe.getImageData(0, 0, 1, 1).data[3]);
+  if (!square || lost) { square = canvas(64, 64); const g = square.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 64, 64); } return lost;
+}
 function resize() {
   const m = measure(), [w, h, dpr, t, r, b, l] = m; shape = m.join(); setDPR(dpr); view.resize(w, h, { t, r, b, l }); setMute(snd.muted);
   if (document.activeElement?.tagName !== 'INPUT') { screen = ''; show(); }
@@ -178,7 +188,7 @@ function prepare(t) {
   if (snap && snap.phase !== 'lobby') return; const who = snap ? snap.players : DRILL, key = who.map(p => p.tools).join() + innerWidth + 'x' + innerHeight; if (key !== warmFor) { warmFor = key; warming = view.warm(who); }
   const s = warming?.next().value; if (s) { view.night({ ...s, at: t }, t, 0, null); view.pos.clear(); view.seen.clear(); } else warming = null;
 }
-addEventListener('resize', resize); resize(); setInterval(recheck, 400);
+addEventListener('resize', resize); resize(); recheck(); setInterval(recheck, 400);
 try { const r = JSON.parse(save.get('nd-room')); if (r?.token && (!location.hash || location.hash.slice(1) === r.code)) { room = r; show(); connect(r); } } catch { }
 frame();
 if (location.hostname === 'localhost' || new URLSearchParams(location.search).has('debug')) window.nd = { view, get snap() { return now(); }, send };

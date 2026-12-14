@@ -2,7 +2,8 @@
 export const C = { ground: '#f2921d', groundDark: '#dd7a0c', ink: '#2a1030', card: '#f1f6fb', cardShade: '#c9d6e6', lamp: '#ffc56e', ash: '#5b3a4d' };
 export const SVC_INK = { police: '#1b3fc4', fire: '#d01f2b', medic: '#07804a', tow: '#3b3344', critter: '#8e2aa6' };
 export let DPR = 1;
-export const setDPR = v => { if (v === DPR) return; DPR = v; cache.clear(); stamps.clear(); };
+export const forget = () => { cache.clear(); stamps.clear(); };
+export const setDPR = v => { if (v === DPR) return; DPR = v; forget(); };
 
 // [advance, strokes] on a 4 x 6 grid. Drawn by hand on purpose: legs lean, bowls do not close neatly.
 const G = {

@@ -13,6 +13,19 @@ There is no game server behind that page. The browser of whoever opens the room 
 - Some mobile carriers, offices, schools and VPNs block direct connections. Try another network, or run the server below. A TURN server of your own can be added at the top of `public/net.js`.
 - The free [PeerJS](https://peerjs.com) broker introduces the browsers to each other. The game itself does not pass through it.
 
+## iPhone and Android apps
+
+`ios/` and `android/` wrap the same game with [Capacitor](https://capacitorjs.com). App players and browser players share rooms. The apps add the phone's share sheet, keep the screen awake, and on Android make the back gesture ask twice during a room.
+
+```bash
+npm install
+npm run apps              # copies the current game into both apps
+npx cap open ios          # then press Run in Xcode
+npx cap open android      # then press Run in Android Studio
+```
+
+Run `npm run apps` again after every change to the game. Running on a real iPhone needs your Apple ID chosen under Signing & Capabilities in Xcode. Publishing needs an Apple Developer account for the App Store and a Google Play developer account for Play.
+
 ## Run it with a server instead
 
 ```bash

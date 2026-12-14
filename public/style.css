@@ -1,8 +1,8 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: #f2921d; color: #2a1030; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; font: 700 16px/1.4 ui-rounded, "Arial Rounded MT Bold", "Trebuchet MS", sans-serif; }
 #game { position: fixed; inset: 0; touch-action: none; display: block; }
-#safe { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-#ui { position: fixed; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: calc(16px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left)); }
+#safe { position: fixed; visibility: hidden; padding: max(env(safe-area-inset-top), var(--safe-area-inset-top, 0px)) max(env(safe-area-inset-right), var(--safe-area-inset-right, 0px)) max(env(safe-area-inset-bottom), var(--safe-area-inset-bottom, 0px)) max(env(safe-area-inset-left), var(--safe-area-inset-left, 0px)); }
+#ui { position: fixed; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: calc(16px + max(env(safe-area-inset-top), var(--safe-area-inset-top, 0px))) calc(18px + max(env(safe-area-inset-right), var(--safe-area-inset-right, 0px))) calc(20px + max(env(safe-area-inset-bottom), var(--safe-area-inset-bottom, 0px))) calc(18px + max(env(safe-area-inset-left), var(--safe-area-inset-left, 0px))); }
 #ui:empty { display: none; }
 #ui canvas { display: block; max-width: 100%; }
 .col { width: min(100%, 460px); display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
@@ -17,8 +17,8 @@ button { font: inherit; cursor: pointer; border: 0; background: none; color: inh
 .b.go:active { box-shadow: 0 1px 0 #a8530a; }
 .grow { flex: 1 1 0; min-width: 130px; }
 button:focus-visible, input:focus-visible { outline: 4px solid #1b3fc4; outline-offset: 3px; }
-#mute { position: fixed; right: calc(8px + env(safe-area-inset-right)); bottom: calc(8px + env(safe-area-inset-bottom)); padding: 0 8px; height: 44px; display: grid; place-items: center; background: #f1f6fb; box-shadow: 0 3px 0 #2a1030; }
-.playing #mute { display: none; }
+#mute:empty { display: none !important; }
+#mute { display: grid; place-items: center; height: 44px; padding: 0 8px; margin: 18px 0 0 auto; background: #f1f6fb; box-shadow: 0 3px 0 #2a1030; }
 .err { background: #d01f2b; color: #fff; padding: 8px 12px; width: 100%; }
 .log { display: flex; flex-direction: column; gap: 7px; width: 100%; }
 .log p { background: #f1f6fb; padding: 7px 11px; border-left: 12px solid #d01f2b; }

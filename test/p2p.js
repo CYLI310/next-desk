@@ -28,7 +28,7 @@ async function browser(hash = '') {
   await cmd('Browser.grantPermissions', { permissions: ['audioCapture', 'videoCapture'] }); // without it Chrome offers no loopback address
   const b = { cmd, kill: async () => { proc.kill('SIGKILL'); await nap(300); rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } }; open.push(b);
   b.tab = async to => { const { targetId } = await cmd('Target.createTarget', { url: to }), { sessionId } = await cmd('Target.attachToTarget', { targetId, flatten: true }); return { targetId, run: async fn => { const r = await cmd('Runtime.evaluate', { expression: fn, awaitPromise: true, returnByValue: true }, sessionId); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; } }; };
-  b.page = await b.tab(url + '?p2p&debug' + hash); b.run = b.page.run; await nap(1500);
+  b.page = await b.tab(url + '?p2p&debug' + hash); b.run = b.page.run; for (let i = 0; i < 100 && !await b.run(`!!(window.nd && document.querySelector('#name'))`).catch(() => false); i++) await nap(200);
   await b.run(`window.nap=t=>new Promise(r=>setTimeout(r,t)); window.clk=r=>[...document.querySelectorAll('button')].find(b=>r.test(b.ariaLabel)).click(); window.until=async(f,t=20000)=>{const e=Date.now()+t; while(Date.now()<e){ try{ if(f()) return true }catch{} await nap(40);} return false}; 1`); return b;
 }
 const enter = (b, name) => b.run(`(async()=>{document.querySelector('#name').value='${name}'; clk(/^JOIN/); await until(()=>nd.snap||document.querySelector('.err')); return document.querySelector('.err')?.textContent||nd.snap.players.map(p=>p.name).join()})()`);

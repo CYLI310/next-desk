@@ -1,0 +1,7 @@
+{
+  "appId": "io.github.cyli310.nextdesk",
+  "appName": "Next Desk",
+  "webDir": "_site",
+  "backgroundColor": "#f2921d",
+  "ios": { "contentInset": "never", "scrollEnabled": false }
+}

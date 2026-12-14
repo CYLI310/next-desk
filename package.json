@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "build": "./build.sh",
+    "apps": "./build.sh && cap sync",
     "test:p2p": "node test/p2p.js",
     "test": "node --test test/sim.test.js test/net.test.js test/practice.test.js"
   },
@@ -17,6 +18,12 @@
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capacitor/share": "^9.0.2",
     "peerjs": "^1.5.5"
   }
 }

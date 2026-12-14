@@ -5,13 +5,18 @@ import * as snd from './sound.js';
 import { dial, hosting } from './net.js';
 import { Practice } from './shared/practice.js';
 
-const $ = id => document.getElementById(id), ui = $('ui'), cv = $('game'), view = new View(cv);
+// Inside the iOS and Android apps. Plugins are there only when the app registered them.
+const APP = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins : null, SITE = 'https://cyli310.github.io/next-desk/';
+const $ = id => document.getElementById(id), muteBtn = $('mute'), ui = $('ui'), cv = $('game'), view = new View(cv);
 let prac = null, learned = false, warming = null, warmFor = '', ws = null, snap = null, screen = '', room = null, pointer = null, down = null, err = '', tries = 0, idleY = null, lastRadio = null, quitting = false, connecting = false;
 const save = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch { } } };
 
+let shape = '';
+const measure = () => { const s = getComputedStyle($('safe')); return [innerWidth, innerHeight, Math.min(3, window.devicePixelRatio || 1), ...['Top', 'Right', 'Bottom', 'Left'].map(k => parseFloat(s['padding' + k]) || 0)]; };
+// Phones report the notch and the pixel ratio a moment after launch, with no resize event.
+const recheck = () => { if (measure().join() !== shape) resize(); };
 function resize() {
-  const s = getComputedStyle($('safe')), n = k => parseFloat(s[k]) || 0; setDPR(Math.min(2.5, window.devicePixelRatio || 1));
-  view.resize(innerWidth, innerHeight, { t: n('paddingTop'), r: n('paddingRight'), b: n('paddingBottom'), l: n('paddingLeft') });
+  const m = measure(), [w, h, dpr, t, r, b, l] = m; shape = m.join(); setDPR(dpr); view.resize(w, h, { t, r, b, l }); setMute(snd.muted);
   if (document.activeElement?.tagName !== 'INPUT') { screen = ''; show(); }
 }
 
@@ -29,7 +34,7 @@ function show() {
   const want = prac ? 'night' : learned ? 'learned' : connecting && !room ? 'wait' : !room ? 'menu' + err : !snap ? 'wait' : snap.phase === 'night' ? 'night' : snap.phase === 'report' ? 'report' + snap.players.map(p => p.id + p.on) : 'lobby' + snap.players.map(p => p.id + p.on + p.prac);
   if (want === screen) return; screen = want; document.body.classList.toggle('playing', want === 'night'); ui.replaceChildren(); idleY = null;
   if (want === 'night') return; const scroll = ui.scrollTop;
-  if (want === 'learned') graduate(); else if (want.startsWith('menu')) menu(); else if (want === 'wait') ui.append(label('CONNECTING', 24)); else if (want.startsWith('lobby')) lobby(); else report(); ui.scrollTop = scroll;
+  if (want === 'learned') graduate(); else if (want.startsWith('menu')) menu(); else if (want === 'wait') ui.append(label('CONNECTING', 24)); else if (want.startsWith('lobby')) lobby(); else report(); ui.append(muteBtn); ui.scrollTop = scroll;
 }
 function gapForBelt() { const g = el('div', { style: `height:${Math.max(80, Math.min(170, innerHeight * .17)) + 18}px;width:100%;flex:none` }); requestAnimationFrame(() => { idleY = () => g.getBoundingClientRect().top + 4; }); return g; }
 const firstTime = () => !localStorage.getItem('nd-learned');
@@ -51,14 +56,15 @@ function menu() {
   if (!invited) ui.querySelector('.b.go').style.width = '100%';
 }
 const people = () => snap.players.map(p => el('div', { class: 'who' }, el('i', { style: `background:${INKS[p.ink]}` }), label(p.name + (p.id === snap.you ? ' - YOU' : '') + (p.on ? '' : ' - LOST SIGNAL') + (p.prac ? ' - PRACTICING' : ''), 18, C.ink, { weight: 1.2 })));
+const LINK = APP ? 'SEND THE LINK' : 'COPY THE LINK';
 async function share() {
-  const url = `${location.origin}${location.pathname}${location.search}#${room.code}`; try { if (navigator.share && matchMedia('(pointer:coarse)').matches) return await navigator.share({ title: 'Next Desk', text: `Room ${room.code}`, url }); await navigator.clipboard.writeText(url); flash('LINK COPIED'); } catch (e) { if (e?.name !== 'AbortError') prompt('Send this to your friends', url); }
+  const url = `${APP ? SITE : location.origin + location.pathname + location.search}#${room.code}`; try { if (APP?.Share) return await APP.Share.share({ title: 'Next Desk', text: `Room ${room.code}`, url }); if (navigator.share && matchMedia('(pointer:coarse)').matches) return await navigator.share({ title: 'Next Desk', text: `Room ${room.code}`, url }); await navigator.clipboard.writeText(url); flash('LINK COPIED'); } catch (e) { if (e?.name !== 'AbortError' && !/cancel/i.test(e?.message)) prompt('Send this to your friends', url); }
 }
-function flash(t) { const b = ui.querySelector('#share'); if (!b) return; b.replaceChildren(label(t, 19, C.ink, { weight: 1.3 })); setTimeout(() => { if (b.isConnected) b.replaceChildren(label('COPY THE LINK', 19, C.ink, { weight: 1.3 })); }, 1600); }
+function flash(t) { const b = ui.querySelector('#share'); if (!b) return; b.replaceChildren(label(t, 19, C.ink, { weight: 1.3 })); setTimeout(() => { if (b.isConnected) b.replaceChildren(label(LINK, 19, C.ink, { weight: 1.3 })); }, 1600); }
 function lobby() {
-  const s = btn('COPY THE LINK', share, 'grow'); s.id = 'share'; const n = snap.players.length;
+  const s = btn(LINK, share, 'grow'); s.id = 'share'; const n = snap.players.length;
   ui.append(label(`ROOM ${room.code}`, Math.min(80, (innerWidth - 40) / 7.4, innerHeight * .13), C.ink, { weight: 1.35 }), gapForBelt(), el('div', { class: 'two' },
-    el('div', { class: 'col' }, ...people(), hosting ? label('This room runs on your device. Keep this page open until you are all done.', 13.5, C.ink, { maxW: inner(), weight: 1.1 }) : null, el('div', { class: 'row' }, s, btn(n > 1 ? 'START THE NIGHT' : 'START ALONE', () => send({ a: 'start' }), 'go grow')), el('div', { class: 'row' }, btn(firstTime() ? 'FIRST TIME? PRACTICE' : 'PRACTICE', practice, 'grow', 15), btn('LEAVE', leave, '', 14))),
+    el('div', { class: 'col' }, ...people(), hosting ? label(`This room runs on your device. Keep ${APP ? 'the app' : 'this page'} open until you are all done.`, 13.5, C.ink, { maxW: inner(), weight: 1.1 }) : null, el('div', { class: 'row' }, s, btn(n > 1 ? 'START THE NIGHT' : 'START ALONE', () => send({ a: 'start' }), 'go grow')), el('div', { class: 'row' }, btn(firstTime() ? 'FIRST TIME? PRACTICE' : 'PRACTICE', practice, 'grow', 15), btn('LEAVE', leave, '', 14))),
     el('div', { class: 'col' }, ...['Answer the phone. Write down where they are and what is wrong.', 'One desk has the map, one has the rulebook, one has the truck keys. Pass the card along the belt until all three have had it.', 'Cards have a fuse. Burning cards set fire to their neighbours. Coffee puts them out and smears a stamp.', 'Tap a friend at the top of the screen to ring their bell.'].map(t => label(t, 13.5, C.ink, { maxW: inner(), weight: 1.05 })))));
 }
 const DEEDS = { hotPotato: n => `PASSED ON ${n} BURNING CARD${n > 1 ? 'S' : ''}`, doused: n => `WASTED ${n} COFFEE${n > 1 ? 'S' : ''} ON FIRES`, shooed: n => `SLAPPED THE RACCOON ${n} TIME${n > 1 ? 'S' : ''}`, sent: n => `SENT ${n} TRUCK RUN${n > 1 ? 'S' : ''}`, calls: n => `TOOK ${n} CALL${n > 1 ? 'S' : ''}`, stamps: n => `STAMPED ${n} TIME${n > 1 ? 'S' : ''}`, passed: n => `PUSHED ${n} THING${n > 1 ? 'S' : ''} NEXT DOOR` };
@@ -125,8 +131,17 @@ function target(x, y, id) {
   return y < b.y + b.h + 10 ? { t: 'belt', x: x / view.W } : { t: 'none' };
 }
 addEventListener('keydown', e => { if (!night() || e.repeat || e.metaKey || e.ctrlKey) return; snd.wake(); const n = +e.key; if (now().call && n >= 1 && n <= 4) send({ a: 'pick', i: n - 1 }); else if (e.code === 'Space') { e.preventDefault(); send({ a: 'answer' }); } else if (e.key === 'Enter' || e.key === 'ArrowRight') send({ a: 'next' }); else if (e.key.toLowerCase() === 's') send({ a: 'send' }); else if (e.key.toLowerCase() === 'm') setMute(!snd.muted); });
-function setMute(v) { snd.mute(v); $('mute').replaceChildren(label(v ? 'SOUND OFF' : 'SOUND ON', 11, C.ink, { weight: 1.2 })); $('mute').setAttribute('aria-label', v ? 'Turn sound on' : 'Turn sound off'); } $('mute').onclick = () => { snd.wake(); setMute(!snd.muted); }; setMute(snd.muted);
+function setMute(v) { snd.mute(v); muteBtn.replaceChildren(label(v ? 'SOUND OFF' : 'SOUND ON', 11, C.ink, { weight: 1.2 })); muteBtn.setAttribute('aria-label', v ? 'Turn sound on' : 'Turn sound off'); } muteBtn.onclick = () => { snd.wake(); setMute(!snd.muted); }; setMute(snd.muted);
 
+// Android's back gesture starts at the screen edge, exactly where cards get dragged. Ask twice.
+let backAt = -9;
+APP?.App?.addListener('backButton', () => {
+  const t = performance.now() / 1000;
+  if (prac) return stopPractice(false); if (learned) { learned = false; screen = ''; return show(); }
+  if (!room) return APP.App.exitApp();
+  if (t - backAt < 3) return leave();
+  backAt = t; if (night()) { lastRadio = snap.radio = { text: 'GO BACK AGAIN TO LEAVE THE ROOM', good: false, at: t }; view.shake = .15; } else flash('BACK AGAIN LEAVES');
+});
 // Closing this tab would close the room for everyone in it.
 addEventListener('beforeunload', e => { if (hosting?.friends()) e.preventDefault(); });
 let last = performance.now() / 1000;
@@ -136,7 +151,7 @@ function prepare(t) {
   if (snap && snap.phase !== 'lobby') return; const who = snap ? snap.players : DRILL, key = who.map(p => p.tools).join() + innerWidth + 'x' + innerHeight; if (key !== warmFor) { warmFor = key; warming = view.warm(who); }
   const s = warming?.next().value; if (s) { view.night({ ...s, at: t }, t, 0, null); view.pos.clear(); view.seen.clear(); } else warming = null;
 }
-addEventListener('resize', resize); resize();
+addEventListener('resize', resize); resize(); setInterval(recheck, 400);
 try { const r = JSON.parse(save.get('nd-room')); if (r?.token && (!location.hash || location.hash.slice(1) === r.code)) { room = r; show(); connect(r); } } catch { }
 frame();
 if (location.hostname === 'localhost' || new URLSearchParams(location.search).has('debug')) window.nd = { view, get snap() { return now(); }, send };

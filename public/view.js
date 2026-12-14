@@ -1,0 +1,352 @@
+// Draws one player's stretch of the machine and reports what can be pressed.
+import { C, SVC_INK, DPR, text, block, measure, fit, wordStamp, canvas, hash, stamp } from './ink.js';
+import { icon, keyArt, slab, sprite } from './art.js';
+import { PLACES, TROUBLES, SERVICES, SERVICE_NAME, NOTES, INKS, MAX_BURNED, KEYS } from './shared/content.js';
+
+const mod = (a, n) => ((a % n) + n) % n;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const inBox = (b, x, y, m = 0) => b && x >= b.x - m && x <= b.x + b.w + m && y >= b.y - m && y <= b.y + b.h + m;
+const CARD = 1.42;
+
+// coach: room for Dot's instructions during the practice shift.
+export function layout(W, H, safe, coach) {
+  const x = safe.l, w = W - safe.l - safe.r, y = safe.t, h = H - safe.t - safe.b, tall = h > w * .95;
+  const L = { W, H, x, y, w, h, tall, belt: { x: 0, w: W } };
+  const box = (x, y, w, h) => ({ x, y, w, h });
+  if (tall) {
+    const u = clamp(h / 800, .74, 1.35); L.u = u; let t = y;
+    L.strip = box(x, t, w, 50 * u); t += 50 * u; const r = (coach ? 84 : 36) * u; L.radio = box(x, t, w, r); t += r;
+    L.belt = box(0, t, W, 120 * u); t += 126 * u;
+    const padH = 172 * u, padW = Math.min(w * .68, padH * 1.75);
+    L.pad = box(x + 10, t + 4, padW, padH); L.phone = box(x + 10 + padW, t, w - padW - 10, padH * .98);
+    t += padH + 12 * u; L.slots = box(x + 8, t, w - 16, 66 * u); t += 72 * u; L.acts = box(x + 8, t, w - 16, 48 * u); t += 56 * u;
+    L.tool = box(x, t, w, y + h - t);
+    L.call = box(x + 6, L.pad.y - 2, w - 12, L.acts.y + L.acts.h - L.pad.y + 4);
+  } else {
+    const u = clamp(h / 720, .54, 1.5); L.u = u; let t = y;
+    const s = Math.max(30, 48 * u); L.strip = box(x, t, w * .56, s); L.radio = box(x + w * .56, t, w * .44, s); t += s; if (coach) { const r = Math.max(40, 62 * u); L.strip.w = w; L.radio = box(x, t, w, r); t += r; }
+    const bh = Math.max(74, 142 * u); L.belt = box(0, t, W, bh); t += bh + 6 * u;
+    const rest = y + h - t, left = w * .47, ah = Math.max(38, 54 * u), sh = Math.max(46, 92 * u), padH = rest - ah - sh - 26 * u;
+    const padW = Math.min(left * .74, padH * 2.1);
+    L.pad = box(x + 14, t + 5, padW, padH); L.phone = box(x + 14 + padW, t, left - padW - 14, padH);
+    L.slots = box(x + 12, t + padH + 12 * u, left - 12, sh); L.acts = box(x + 12, t + padH + sh + 18 * u, left - 12, ah);
+    L.tool = box(x + left + 16, t, w - left - 16, rest);
+    L.call = box(x + 8, t, left, rest - 6);
+  }
+  return L;
+}
+
+export class View {
+  constructor(cv) { this.cv = cv; this.ctx = cv.getContext('2d'); this.hits = []; this.pos = new Map(); this.seen = new Map(); this.tab = null; this.light = null; this.roll = 0; this.shake = 0; this.drag = null; this.sparks = []; }
+  resize(W, H, safe) { this.safe = safe; this.W = W; this.H = H; this.cv.width = W * DPR; this.cv.height = H * DPR; this.cv.style.width = W + 'px'; this.cv.style.height = H + 'px'; this.L = layout(W, H, safe, this.coached); this.bg = null; this.dark = null; }
+  hit(box, o) { this.hits.push({ ...box, ...o }); }
+  at(x, y) { for (let i = this.hits.length - 1; i >= 0; i--) if (inBox(this.hits[i], x, y, this.hits[i].m || 0)) return this.hits[i]; return null; }
+  me(s) { return s.players.find(p => p.id === s.you); }
+  seat(s) { return s.players.findIndex(p => p.id === s.you); }
+  who(s, fn) { return s.players.filter(p => p.id !== s.you && p.tools.some(t => t.startsWith(fn))).map(p => p.name).join(' OR '); }
+  nextTo(s, d) { return s.players[mod(this.seat(s) + d, s.players.length)]; }
+
+  // The lot under sodium lamps: painted bays and tyre marks on orange.
+  ground() {
+    if (this.bg) return this.bg;
+    const c = canvas(this.W * DPR, this.H * DPR), g = c.getContext('2d'); g.scale(DPR, DPR); g.fillStyle = C.ground; g.fillRect(0, 0, this.W, this.H);
+    const S = 420, tile = stamp('lot', S, S, C.groundDark, g => {
+      g.lineWidth = 7; g.beginPath(); for (let i = 0; i < 6; i++) { const x = 22 + i * 74; g.moveTo(x + 18, 24); g.lineTo(x - 4, 178); g.moveTo(x - 6, 236); g.lineTo(x + 15, 392); } g.moveTo(0, 206); g.lineTo(S, 203); g.stroke();
+    }, 1.5);
+    for (let y = -60; y < this.H; y += S - 14) for (let x = -((y / 9) % 60) - 40; x < this.W; x += S - 8) g.drawImage(tile, x, y, S, S);
+    return this.bg = c;
+  }
+  clear() { const g = this.ctx; g.setTransform(DPR, 0, 0, DPR, 0, 0); g.drawImage(this.ground(), 0, 0, this.W, this.H); }
+
+  fresh(key, now) { let t = this.seen.get(key); if (t == null) { if (this.seen.size > 600) this.seen.clear(); this.seen.set(key, t = now); } return now - t; }
+  // A stamp comes down big, then bites.
+  slam(key, now, fn) { const a = this.fresh(key, now), g = this.ctx, k = a < .13 ? 1.9 - a / .13 * .98 : a < .2 ? .92 + (a - .13) : 1; g.save(); if (k !== 1) g.scale(k, k); fn(); g.restore(); }
+
+  beltArt(b, now, dt, v, o = {}) {
+    const g = this.ctx, u = b.h / 120; this.roll += v * this.W * dt;
+    const lip = 19 * u; g.fillStyle = C.ink; slab(g, b.x - 10, b.y, b.w + 20, b.h, 5, 1.5); g.fill();
+    const y0 = b.y + lip, h = b.h - lip - 9 * u; g.fillStyle = '#3f2147'; g.fillRect(b.x, y0, b.w, h);
+    g.save(); g.beginPath(); g.rect(b.x, y0, b.w, h); g.clip();
+    const step = 92 * u, lean = (v >= 0 ? 1 : -1) * 20 * u; g.strokeStyle = '#5b3063'; g.lineWidth = 9 * u; g.lineJoin = 'miter'; g.beginPath();
+    for (let x = mod(this.roll, step) - step * 2; x < b.w + step; x += step) { g.moveTo(x, y0 - 4); g.lineTo(x + lean, y0 + h / 2); g.lineTo(x, y0 + h + 4); }
+    g.stroke(); g.restore();
+    // The two drums the belt turns on are mostly on the neighbours' screens.
+    if (!o.noDrums) for (const cx of [b.x - b.h * .24, b.x + b.w + b.h * .24]) {
+      g.save(); g.translate(cx, b.y + b.h * .56); g.rotate(this.roll / (b.h * .5)); g.drawImage(stamp('drum', b.h * 1.05, b.h * 1.05, C.lamp, (g, w) => {
+        const r = w / 2; g.translate(r, r); g.beginPath(); g.arc(0, 0, r * .95, 0, 7); g.fill(); g.globalCompositeOperation = 'destination-out'; g.lineWidth = r * .13;
+        for (let i = 0; i < 6; i++) { g.rotate(Math.PI / 3); g.beginPath(); g.moveTo(r * .3, 0); g.lineTo(r * .78, 0); g.stroke(); } g.beginPath(); g.arc(0, 0, r * .14, 0, 7); g.fill();
+      }), -b.h * .525, -b.h * .525, b.h * 1.05, b.h * 1.05); g.restore();
+    }
+    return { lip, y: y0, h, u };
+  }
+
+  fuse(x, y, w, f, sec, now, th = 5) {
+    const g = this.ctx, e = x + w * clamp(f, 0, 1), low = sec <= 15;
+    g.lineCap = 'round'; g.strokeStyle = C.cardShade; g.lineWidth = th * .5; g.beginPath(); g.moveTo(x, y); g.lineTo(x + w, y); g.stroke();
+    g.strokeStyle = low ? SVC_INK.fire : C.ink; g.lineWidth = th; g.beginPath(); g.moveTo(x, y); g.lineTo(e, y); g.stroke();
+    const r = th * (low ? 2.6 : 1.7) * (1 + .25 * Math.sin(now * 23)); g.fillStyle = low ? SVC_INK.fire : C.ground; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283 + now * 5, q = i % 2 ? r * .45 : r; g.lineTo(e + Math.cos(a) * q, y + Math.sin(a) * q); } g.fill();
+  }
+  flames(x, y, w, h, f, now, id) {
+    const g = this.ctx, n = Math.max(3, Math.round(w / 34));
+    for (let i = 0; i < n; i++) {
+      const s = h * (.55 + f * .45) * (.75 + .3 * Math.sin(now * 11 + i * 2.1)), cx = x + (i + .5) * w / n, flip = Math.sin(now * 8 + i * 3) > 0 ? 1 : -1;
+      for (const [k, col, q] of [[1, '#d01f2b', 64], [.56, '#ffd24a', 40]]) { g.save(); g.translate(cx, y + h * .98 - s * k / 2); g.scale(flip * s * k / q, s * k / q); g.drawImage(sprite('flame', q, col), -q / 2, -q / 2, q, q); g.restore(); }
+    }
+  }
+
+  miniCard(it, x, y, h, now) {
+    const g = this.ctx, w = h * CARD, r = (hash(it.id.length * 7 + +it.id.slice(1) * 13) - .5) * .12;
+    g.save(); g.translate(x, y); g.rotate(r);
+    g.fillStyle = 'rgba(20,5,25,.45)'; slab(g, -w / 2 + 4, -h / 2 + 5, w, h, it.id); g.fill();
+    g.fillStyle = it.wet ? '#e3d3c4' : C.card; slab(g, -w / 2, -h / 2, w, h, it.id); g.fill();
+    this.fuse(-w / 2 + 8, -h / 2 + 8, w - 16, it.f, it.s, now, 4);
+    const p = h * .5;
+    if (it.place) this.slam(it.id + it.place, now, () => icon(g, it.place, -w / 2 + p * .62, h * .1, p, C.ink));
+    else { text(g, '?', -w / 2 + p * .62, h * .1 - p * .34, p * .68, C.groundDark, { align: 'center', weight: 1.2 }); }
+    const list = [...it.done, ...it.svcs.filter(s => !it.done.includes(s))];
+    if (!list.length) text(g, '? ?', w * .2, h * .02, h * .24, C.groundDark, { align: 'center', weight: 1.1 });
+    list.slice(0, 4).forEach((s, i) => { const q = h * (list.length > 2 ? .29 : .36), cx = w * .06 + (i % 2) * q * 1.08 + q / 2, cy = list.length > 2 ? -h * .07 + (i >> 1) * q * 1.06 : h * .02; g.globalAlpha = it.done.includes(s) ? .28 : 1; icon(g, s, cx, cy, q, SVC_INK[s]); g.globalAlpha = 1; });
+    it.keys.forEach((k, i) => keyArt(g, KEYS.find(q => q.id === k).svc, w / 2 - 3 - i * h * .2, h * .42, h * .42, .2 + i * .1));
+    it.notes.forEach((n, i) => { const q = wordStamp(NOTES[n.n], h * .17, INKS[n.ink]); g.save(); g.translate(-w * .05 + i * 10, h * (i ? -.16 : .34)); g.rotate(-.16 + i * .3); this.slam(it.id + n.n + n.ink, now, () => { g.fillStyle = C.card; g.fillRect(-q.w / 2, -q.h / 2, q.w, q.h); g.drawImage(q.c, -q.w / 2, -q.h / 2, q.w, q.h); }); g.restore(); });
+    if (it.fire != null) this.flames(-w / 2 - 4, -h * .75, w + 8, h * 1.15, it.fire, now, it.id);
+    g.restore(); return w;
+  }
+  thing(it, x, y, h, now) {
+    if (it.k === 'card') return this.miniCard(it, x, y, h, now);
+    if (it.k === 'key') { keyArt(this.ctx, it.svc, x, y, h * .92, (hash(+it.id[1] * 9) - .5) * .5); return h * .75; }
+    if (it.k === 'mug') { this.plate(x, y, h * .46); icon(this.ctx, 'mug', x, y, h * .82, '#5a2c14'); return h * .85; }
+    if (it.k === 'raccoon') {
+      const g = this.ctx, b = Math.abs(Math.sin(now * 9)) * h * .09, s = h * (1.12 + it.ate * .12); g.fillStyle = C.lamp; g.beginPath(); g.ellipse(x, y - b, s * .45, s * .46, 0, 0, 7); g.fill();
+      icon(g, 'raccoon', x, y - b, s, C.ink, Math.sin(now * 13) * (.05 + it.hits * .06)); text(g, String(5 - it.hits), x + s * .42, y - s * .55, h * .28, '#fff', { weight: 1.5 }); return s;
+    }
+  }
+  plate(x, y, r) { const g = this.ctx; g.fillStyle = C.card; g.beginPath(); g.ellipse(x, y, r, r * .97, 0, 0, 7); g.fill(); }
+
+  // ---- whole screen ----
+  night(s, now, dt, pointer) {
+    if (!!s.coach !== !!this.coached) { this.coached = !!s.coach; this.L = layout(this.W, this.H, this.safe, this.coached); this.pos.clear(); }
+    const g = this.ctx, L = this.L, u = L.u; this.hits = []; this.clear(); g.save();
+    if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt); g.translate((hash(now * 60 | 0) - .5) * this.shake * 26, (hash((now * 60 | 0) + 5) - .5) * this.shake * 20); }
+    const me = this.me(s), seat = this.seat(s), n = s.players.length;
+    const tools = me.tools.map(t => t.replace(/\d/, '')); if (!tools.includes(this.tab)) this.tab = tools[0];
+    this.strip(s, now); if (s.coach) this.coachLine(s, now); else this.radioLine(s, now);
+
+    const b = this.beltArt(L.belt, now, dt, s.v); this.hit(L.belt, { zone: 'belt' });
+    const back = s.v > 0 ? -1 : 1, from = this.nextTo(s, back), to = this.nextTo(s, -back), ts = 10.5 * b.u, ty = L.belt.y + 5 * b.u;
+    if (n > 1) {
+      const A = `FROM ${from.name}`, B = `TO ${to.name}`, l = s.v > 0 ? A : `< ${B}`, r = s.v > 0 ? `${B} >` : A;
+      text(g, l, L.x + 10, ty, ts, '#ffd9a0', { weight: 1.2 }); text(g, r, L.x + L.w - 10, ty, ts, '#ffd9a0', { align: 'right', weight: 1.2 });
+    } else text(g, s.v > 0 ? 'COMES BACK AROUND >' : '< COMES BACK AROUND', L.x + L.w / 2, ty, ts, '#ffd9a0', { align: 'center', weight: 1.2 });
+
+    // Tools, then desk, then whatever rides the belt.
+    this.tool(s, now, tools); this.desk(s, now);
+    const held = [], ih = b.h * .74, by = b.y + b.h / 2;
+    for (const it of s.items) {
+      if (it.l.t === 'hand') { if (it.l.o === s.you) held.push(it); continue; }
+      if (it.l.t !== 'belt') { this.pos.delete(it.id); continue; }
+      const v = it.k === 'raccoon' ? -s.v * .5 : s.v, target = mod(it.l.p + v * Math.min(.5, now - s.at), n);
+      let p = this.pos.get(it.id); const d = p == null ? 9 : mod(target - p + n / 2, n) - n / 2; p = Math.abs(d) > .25 ? target : mod(p + v * dt + (d - v * dt) * .2, n); this.pos.set(it.id, p);
+      const f = mod(p - seat + .5, n) - .5, lane = (hash(+it.id.slice(1) * 5 + it.k.length) - .5) * b.h * .16;
+      for (const q of n === 1 ? [f, f + 1, f - 1] : [f]) if (q > -.3 && q < 1.3) {
+        const x = q * L.W, w = this.thing(it, x, by + lane, ih, now);
+        this.hit({ x: x - w / 2, y: by - b.h / 2, w, h: b.h }, { item: it.id, kind: it.k, zone: 'belt', m: 8 });
+      }
+    }
+    if (s.call) this.call(s, now); else if (me.ring) this.hit(L.phone, { do: { a: 'answer' } });
+    if (s.banner) this.bannerArt(s, now);
+    if (s.coach && !held.length) this.point(s, now);
+    g.restore();
+    if (s.dark) this.blackout(s, now, pointer);
+    for (const it of held) if (pointer) { const h = it.k === 'card' ? ih * 1.15 : ih * 1.2; this.thing(it, pointer.x, pointer.y - (pointer.touch ? h * .35 : 0), h, now); }
+  }
+
+  strip(s, now) {
+    const g = this.ctx, L = this.L, b = L.strip, n = s.players.length, w = b.w / n; g.fillStyle = C.ink; g.fillRect(b.x - (b.x === L.x ? L.x : 0), 0, b.w + L.x, b.y + b.h);
+    s.players.forEach((p, i) => {
+      const x = b.x + i * w, mine = p.id === s.you, ink = INKS[p.ink]; g.fillStyle = mine ? C.lamp : p.on ? '#f2921d' : '#7c5a58'; slab(g, x + 2, b.y + 3, w - 4, b.h - 6, i + 3, 1.5); g.fill();
+      const big = b.h > 40, z = Math.min(9.5 * L.u, 12), f1 = fit(p.name, Math.min(13 * L.u + 2, 18), w - 28, 20, 6).size, ny = big ? b.y + 7 : b.y + b.h * .42 - f1 / 2;
+      g.fillStyle = ink; g.beginPath(); g.arc(x + 12, ny + f1 / 2, 4.5, 0, 7); g.fill(); text(g, p.name, x + 21, ny, f1, C.ink, { weight: 1.25 });
+      const t = p.on ? p.tools.map(t => t.replace(/\d/, '')).join(' ') : 'GONE?'; if (big) text(g, t, x + 9, ny + f1 + 6, fit(t, z, w - 40, 20, 5).size, C.ink, { weight: 1 });
+      if (p.ring) icon(g, 'phone', x + w - 15, b.y + b.h * .36, 20 + 3 * Math.sin(now * 30), SVC_INK.fire, Math.sin(now * 40) * .2);
+      else if (p.busy) text(g, 'ON CALL', x + w - 7, b.y + b.h * .48, Math.min(9, 8.5 * L.u), SVC_INK.fire, { align: 'right', weight: 1.1 });
+      if (!mine) this.hit({ x, y: 0, w, h: b.y + b.h }, { do: { a: 'poke', to: p.id } });
+      if (p.hand && !mine) { g.fillStyle = ink; g.beginPath(); g.arc(x + 6 + p.hand[0] * (w - 12), b.y + b.h - 6, 3.4, 0, 7); g.fill(); }
+      // what sits on their desk
+      const deskCards = s.items.filter(i => i.k === 'card' && i.l.o === p.id).length; for (let k = 0; k < deskCards; k++) { g.fillStyle = C.card; g.fillRect(x + w - 12 - k * 9, b.y + b.h * .72, 7, 5); }
+    });
+    for (const it of s.items) if (it.l.t === 'belt') {
+      const x = b.x + (this.pos.get(it.id) ?? it.l.p) / n * b.w, y = b.y + b.h - 6; g.fillStyle = it.fire != null ? (Math.sin(now * 20) > 0 ? '#ffd24a' : '#d01f2b') : it.k === 'card' ? C.card : it.k === 'key' ? SVC_INK[it.svc] : C.ink;
+      const r = it.fire != null ? 6 : it.k === 'card' ? 4 : 2.6; g.fillRect(x - r, y - r * .7, r * 2, r * 1.4);
+    }
+  }
+  radioLine(s, now) {
+    const g = this.ctx, L = this.L, b = L.radio; g.fillStyle = '#42204b'; g.fillRect(b.x - (L.tall ? L.x : 0), L.tall ? b.y : 0, b.w + L.x * 2, L.tall ? b.h : b.y + b.h);
+    const m = Math.max(0, Math.ceil(s.left)), tm = `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, z = b.h * .42; text(g, tm, b.x + 10, b.y + (b.h - z) / 2, z, C.lamp, { weight: 1.2 });
+    const bx = b.x + b.w - 10; for (let i = 0; i < MAX_BURNED; i++) { const q = b.h * .46, lit = i < s.burned; icon(g, 'flame', bx - (MAX_BURNED - i - .5) * q * .92, b.y + b.h / 2, q, lit ? '#ff5a3c' : '#7a4a80'); }
+    const r = s.radio, x = b.x + 18 + measure('0:00', z) + 4, w = b.w - (x - b.x) - b.h * .46 * .92 * MAX_BURNED - 20;
+    if (r && now - r.at < 7) block(g, r.text, x, b.y + 3, Math.min(13, b.h * .36), w, b.h - 6, r.good ? '#9df0b4' : '#ffb39c', { middle: true, min: 6, weight: 1.05 });
+    else text(g, `NIGHT ${s.night}`, x, b.y + b.h * .34, b.h * .3, '#c79ad0');
+  }
+
+  coachLine(s, now) {
+    const g = this.ctx, b = this.L.radio, c = s.coach, dot = s.players.find(p => p.name === 'DOT' && p.id !== s.you); g.fillStyle = '#ffd24a'; g.fillRect(0, b.y, this.W, b.h + 2);
+    const skip = { x: b.x + b.w - 62, y: b.y + b.h / 2 - 23, w: 54, h: 44 }; this.button(skip, 'SKIP', { size: 13 }); this.hit(skip, { do: { a: 'skip' }, m: 4 });
+    const who = c.who ? 'DOT' : 'ZZZ', z = Math.min(17, b.h * .26), tag = measure('DOT', z) + 20; g.fillStyle = INKS[dot?.ink ?? 1]; slab(g, b.x + 8, b.y + b.h / 2 - z * .95, tag, z * 1.9, 6, 2); g.fill(); text(g, who, b.x + 8 + tag / 2, b.y + b.h / 2 - z / 2, z, '#fff', { align: 'center', weight: 1.3 });
+    const x = b.x + 18 + tag, a = this.fresh('coach' + c.text, now), full = fit(c.text, clamp(b.h * .34, 13, 24), skip.x - x - 10, b.h - 8, 9), lh = full.size * 1.42; let left = Math.ceil(a * 55);
+    full.lines.forEach((l, i) => { text(g, l.slice(0, Math.max(0, left)), x, b.y + (b.h - full.lines.length * lh + full.size * .42) / 2 + i * lh, full.size, C.ink, { weight: 1.15 }); left -= l.length + 1; });
+  }
+  // A fat arrow and a ring around the one thing to press.
+  point(s, now) {
+    let h = null; for (const f of s.coach.at) { h = [...this.hits].reverse().find(f); if (h) break; } if (!h) return;
+    const g = this.ctx, x0 = Math.max(3, h.x), y0 = Math.max(3, h.y), x1 = Math.min(this.W - 3, h.x + h.w), y1 = Math.min(this.H - 3, h.y + h.h); if (x1 - x0 < 24) return;
+    const q = 2 + Math.sin(now * 7) * 2; g.lineJoin = 'round'; for (const [w, col] of [[9, C.ink], [4.5, '#ffd24a']]) { g.strokeStyle = col; g.lineWidth = w; slab(g, x0 - q, y0 - q, x1 - x0 + q * 2, y1 - y0 + q * 2, 15, 1.5); g.stroke(); }
+    if (h.do?.a === 'pick' || h.do?.a === 'poke') return; // an arrow would sit on the words
+    const down = y0 > this.L.radio.y + this.L.radio.h + 46, cx = (x0 + x1) / 2, bob = Math.abs(Math.sin(now * 5)) * 9, k = Math.max(.8, Math.min(1.5, this.L.u)); g.save(); g.translate(cx, down ? y0 - 6 - bob : y1 + 6 + bob); g.scale(k, down ? k : -k);
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(-21, -23); g.lineTo(-9, -22); g.lineTo(-10, -47); g.lineTo(10, -48); g.lineTo(9, -23); g.lineTo(22, -24); g.closePath(); g.fillStyle = '#ffd24a'; g.fill(); g.strokeStyle = C.ink; g.lineWidth = 4; g.stroke(); g.restore();
+  }
+
+  bays(box, n) { const g = this.ctx, w = box.w / n; g.strokeStyle = C.card; g.lineWidth = 4; g.lineCap = 'butt'; g.beginPath(); for (let i = 0; i <= n; i++) { const x = box.x + i * w; g.moveTo(x + (i % 2 ? 1 : -1), box.y); g.lineTo(x, box.y + box.h); } g.moveTo(box.x - 2, box.y + box.h); g.lineTo(box.x + box.w + 2, box.y + box.h + 1); g.stroke(); return Array.from({ length: n }, (_, i) => ({ x: box.x + i * w, y: box.y, w, h: box.h })); }
+  button(box, str, o = {}) {
+    const g = this.ctx; g.fillStyle = C.ink; slab(g, box.x, box.y + 4, box.w, box.h, str, 1.6); g.fill(); g.fillStyle = o.off ? '#b98a5a' : o.fill || C.card; slab(g, box.x, box.y, box.w, box.h - 2, str, 1.6); g.fill();
+    const f = fit(str, o.size || box.h * .42, box.w - 14, box.h, 6); text(g, str, box.x + box.w / 2, box.y + (box.h - 2 - f.size) / 2, f.size, o.color || C.ink, { align: 'center', weight: 1.3 });
+  }
+
+  desk(s, now) {
+    const g = this.ctx, L = this.L, u = L.u, card = s.items.find(i => i.l.t === 'pad' && i.l.o === s.you), me = this.me(s);
+    // phone
+    const p = L.phone, ps = Math.min(p.w * .86, p.h * .6), cx = p.x + p.w / 2 + 3, cy = p.y + p.h * .42, rg = me.ring;
+    if (rg) { const k = now * 2 % 1; g.strokeStyle = SVC_INK.fire; g.lineWidth = 5 * (1 - k) + 1; g.beginPath(); g.arc(cx, cy, ps * (.5 + k * .35), 0, 7); g.stroke(); }
+    icon(g, 'phone', cx, cy - (rg ? Math.abs(Math.sin(now * 25)) * 5 : 0), ps, rg ? SVC_INK.fire : C.ink, rg ? Math.sin(now * 50) * .09 : 0);
+    text(g, rg ? 'ANSWER!' : 'CALL BACK', cx, cy + ps * .58, clamp(p.w * .085, 8, 16), C.ink, { align: 'center', weight: 1.2 }); if (!rg) text(g, 'DROP A CARD', cx, cy + ps * .58 + clamp(p.w * .085, 8, 16) * 1.5, clamp(p.w * .062, 6, 11), C.ink, { align: 'center' });
+    this.hit(p, { zone: 'phone' });
+    // pad
+    this.hit(L.pad, { zone: 'pad' });
+    if (card) this.bigCard(card, L.pad, s, now);
+    else { g.strokeStyle = C.ink; g.lineWidth = 3; g.setLineDash([13, 9]); slab(g, L.pad.x, L.pad.y, L.pad.w, L.pad.h, 4); g.stroke(); g.setLineDash([]); block(g, 'TAP A CARD TO WORK ON IT', L.pad.x + 20, L.pad.y, 17 * u + 2, L.pad.w - 40, L.pad.h, C.ink, { align: 'center', middle: true }); }
+    // bays
+    this.bays(L.slots, 3).forEach((b, i) => {
+      this.hit(b, { zone: 'slot', i }); const it = s.items.find(q => q.l.t === 'slot' && q.l.o === s.you && q.l.i === i);
+      if (it) { this.thing(it, b.x + b.w / 2, b.y + b.h / 2 - 2, Math.min(b.h * .86, b.w / CARD * .9), now); this.hit(b, { item: it.id, kind: it.k, zone: 'slot', i }); }
+      else text(g, 'PARK IT', b.x + b.w / 2, b.y + b.h * .5, 9 * u + 1, '#9c5406', { align: 'center' });
+    });
+    // notes + next
+    const a = L.acts, nw = Math.min(a.w * .6, a.h * 5.2) / 4, off = !card, ink = INKS[me.ink];
+    NOTES.forEach((t, i) => { const b = { x: a.x + i * nw, y: a.y, w: nw - 5, h: a.h }; const f = fit(t, a.h * .26, b.w - 8, 40, 5); this.button(b, t, { off, size: f.size, color: off ? C.ink : ink }); if (!off) this.hit(b, { do: { a: 'note', n: i } }); });
+    const b = { x: a.x + nw * 4 + 3, y: a.y, w: a.w - nw * 4 - 3, h: a.h }, next = s.players.length > 1 ? this.nextTo(s, s.v > 0 ? 1 : -1).name : 'BELT'; this.button(b, s.v > 0 ? `TO ${next} >` : `< TO ${next}`, { off, fill: C.lamp }); if (!off) this.hit(b, { do: { a: 'next' } });
+  }
+
+  bigCard(it, b, s, now) {
+    const g = this.ctx, k = b.h / 172; g.fillStyle = 'rgba(42,16,48,.5)'; slab(g, b.x + 6, b.y + 7, b.w, b.h, it.id); g.fill(); g.fillStyle = it.wet ? '#eadccd' : C.card; slab(g, b.x, b.y, b.w, b.h, it.id); g.fill();
+    if (it.wet) { g.strokeStyle = '#b98a62'; g.lineWidth = 5; g.beginPath(); g.ellipse(b.x + b.w * .78, b.y + b.h * .35, b.h * .2, b.h * .19, 0, .4, 6.1); g.stroke(); }
+    this.hit(b, { item: it.id, kind: 'card', zone: 'pad', big: true });
+    const sz = 17 * k; this.fuse(b.x + 12, b.y + 14 * k, b.w - 42 - measure(String(it.s), sz), it.f, it.s, now, 6 * k); text(g, String(it.s), b.x + b.w - 10, b.y + 6 * k, sz, it.s <= 15 ? SVC_INK.fire : C.ink, { align: 'right', weight: 1.3 });
+    const lh = b.h * .235, tx = b.x + 12, tw = b.w - 24;
+    if (it.lines.length) { g.strokeStyle = '#a9bbd0'; g.lineWidth = 2; g.beginPath(); g.moveTo(tx, b.y + b.h * .175 + lh); g.lineTo(tx + tw, b.y + b.h * .17 + lh); g.stroke(); }
+    if (it.lines.length) it.lines.forEach((l, i) => block(g, l, tx, b.y + b.h * .19 + i * lh, 12.5 * k, tw, lh * .84, C.ink, { min: 6, middle: true, weight: 1.05 }));
+    else block(g, "NOBODY WROTE ANYTHING DOWN. DROP IT ON A PHONE", tx, b.y + b.h * .2, 14 * k, tw, lh * 2, SVC_INK.fire, { middle: true });
+    if (it.lines.length === 1) block(g, 'THE REST IS MISSING. DROP IT ON A PHONE', tx, b.y + b.h * .19 + lh, 11 * k, tw, lh * .9, SVC_INK.fire, { middle: true });
+    // stamped boxes
+    const y = b.y + b.h * .66, h = b.h * .3, pw = b.w * .36; g.strokeStyle = C.cardShade; g.lineWidth = 2.5; g.strokeRect(tx, y, pw, h); g.strokeRect(tx + pw + 7, y, b.w - pw - 31, h);
+    if (it.place) { g.save(); g.translate(tx + h * .52, y + h / 2); this.slam(it.id + it.place, now, () => icon(g, it.place, 0, 0, h * .96, C.ink, -.08)); g.restore(); block(g, PLACES.find(p => p.id === it.place).name, tx + h * 1.02, y, 10 * k, pw - h * 1.04 - 2, h, C.ink, { middle: true, min: 5, weight: 1.1 }); }
+    else text(g, 'WHERE?', tx + pw / 2, y + h / 2 - 6 * k, 12 * k, C.groundDark, { align: 'center', weight: 1.2 });
+    const sx = tx + pw + 7, sw = b.w - pw - 31, list = [...it.done, ...it.svcs.filter(x => !it.done.includes(x))];
+    if (!list.length) text(g, 'WHO GOES?', sx + sw / 2, y + h / 2 - 6 * k, Math.min(12 * k, sw / 7), C.groundDark, { align: 'center', weight: 1.2 });
+    const q = Math.min(h * .9, sw / Math.max(3, list.length)); list.forEach((v, i) => { g.save(); g.translate(sx + q * (i + .5) + 2, y + h / 2); this.slam(it.id + v + it.svcs.includes(v), now, () => { g.globalAlpha = it.done.includes(v) ? .3 : 1; icon(g, v, 0, 0, q * .92, SVC_INK[v], (hash(i + it.s * 0 + v.length) - .5) * .25); }); g.restore(); if (it.done.includes(v)) icon(g, 'check', sx + q * (i + .5), y + h / 2, q * .7, SVC_INK.medic); });
+    it.keys.forEach((id, i) => { const key = KEYS.find(z => z.id === id), h2 = b.h * .31, kx = b.x + b.w - 8 - h2 * .4 - i * h2 * .72, ky = b.y + b.h + h2 * .16; keyArt(g, key.svc, kx, ky, h2, .12 - i * .06); this.hit({ x: kx - h2 * .36, y: ky - h2 / 2, w: h2 * .72, h: h2 }, { do: { a: 'unkey', id } }); });
+    it.notes.forEach((n, i) => { const w = wordStamp(NOTES[n.n], 19 * k, INKS[n.ink]); g.save(); g.translate(b.x + b.w * (i ? .3 : .74), b.y + b.h * (i ? .02 : .06)); g.rotate(i ? -.07 : .06); this.slam(it.id + n.n + n.ink, now, () => { g.fillStyle = C.card; slab(g, -w.w / 2, -w.h / 2, w.w, w.h, 3, 1); g.fill(); g.drawImage(w.c, -w.w / 2, -w.h / 2, w.w, w.h); }); g.restore(); });
+    if (it.fire != null) this.flames(b.x, b.y + b.h * .42, b.w, b.h * .62, it.fire, now, it.id);
+  }
+
+  hint(s) {
+    const me = this.me(s), card = s.items.find(i => i.l.t === 'pad' && i.l.o === s.you), has = f => me.tools.some(t => t.startsWith(f)), n = s.players.length;
+    if (s.call) return 'TAP TWO LINES: WHERE THEY ARE AND WHAT IS WRONG'; if (me.ring) return 'YOUR PHONE IS RINGING';
+    if (!card) return 'TAP A CARD OR KEY TO GRAB IT';
+    if (card.fire != null) return n > 1 ? 'FIRE! TAP IT WITH COFFEE NEAR, OR PASS IT ON' : 'FIRE! TAP IT WHEN THE COFFEE COMES BY';
+    if (!card.place) return has('map') ? (me.tools.includes('map') ? 'TAP THE SPOT THEY MEAN ON THE MAP' : 'TAP THE SPOT. NOT ON YOUR HALF? PASS IT ON') : `IT NEEDS A PLACE. ${this.who(s, 'map')} HAS THE MAP`;
+    if (!card.svcs.some(x => !card.done.includes(x))) return has('book') ? (me.tools.some(t => t === 'book') ? 'FIND THE PROBLEM IN THE BOOK, STAMP WHO GOES' : 'FIND THE PROBLEM. NOT ON YOUR PAGE? PASS IT ON') : `WHO SHOULD GO? ${this.who(s, 'book')} HAS THE BOOK`;
+    if (has('keys')) return card.keys.length ? 'KEYS MATCH THE STAMPS? PULL SEND' : 'TAP KEYS THAT MATCH THE STAMPS';
+    return `IT NEEDS TRUCK KEYS. ${this.who(s, 'keys')} CAN SEND IT`;
+  }
+
+  tool(s, now, tools) {
+    const g = this.ctx, L = this.L, T = L.tool, u = L.u; g.fillStyle = C.ink; slab(g, T.x - (L.tall ? 10 + L.x : 0), T.y, L.W - T.x + 20 + L.x, L.H - T.y + 20, 9, 2); g.fill();
+    let y = T.y + 5; const hs = clamp(11 * u + 1, 9, 17), hb = s.coach ? 0 : block(g, this.hint(s), T.x + 10, y + 3, hs, T.w - 20, hs * 2.6, C.lamp, { min: 7, weight: 1.15 }); y += s.coach ? 3 : Math.max(hs, hb) + 12;
+    if (tools.length > 1) { const w = (T.w - 12) / tools.length, h = Math.max(30, 36 * u); tools.forEach((t, i) => { const b = { x: T.x + 6 + i * w, y, w: w - 5, h }, on = t === this.tab; this.button(b, t, { fill: on ? C.ground : '#7a5580', color: on ? C.ink : C.card }); this.hit(b, { tab: t }); }); y += h + 9; }
+    const b = { x: T.x + 6, y, w: T.w - 12, h: T.y + T.h - y - 6 }, code = this.me(s).tools.find(t => t.startsWith(this.tab)) || '', half = /\d/.test(code) ? +code.slice(-1) : null;
+    this[this.tab](s, b, half, now);
+  }
+  map(s, b, half) {
+    const g = this.ctx, list = PLACES.filter(p => half == null || p.half === half), wide = b.w / b.h, cols = list.length === 8 ? (wide > .85 ? 4 : 2) : wide > 2.6 ? 4 : 2, rows = list.length / cols, w = b.w / cols, h = b.h / rows, card = s.items.find(i => i.l.t === 'pad' && i.l.o === s.you);
+    g.strokeStyle = C.ground; g.lineWidth = 3.5; g.lineCap = 'butt'; g.beginPath(); // painted bays between the landmarks
+    for (let r = 0; r < rows; r++) for (let x = b.x + 4; x < b.x + b.w; x += 24) { const y = b.y + (r + 1) * h - 3, o = hash(r * 50 + x) * 4; g.moveTo(x + 6, y - 9 - o); g.lineTo(x, y); } g.globalAlpha = .4; g.stroke(); g.globalAlpha = 1;
+    list.forEach((p, i) => {
+      const cx = b.x + (i % cols + .5) * w, y = b.y + (i / cols | 0) * h, f = fit(p.name, clamp(h * .12, 8, 17), w - 8, h * .26, 6), th = f.lines.length * f.size * 1.35, sz = Math.min(w * .78, h - th - 14), on = card?.place === p.id;
+      if (on) { g.fillStyle = C.ground; slab(g, b.x + (i % cols) * w + 2, y + 1, w - 4, h - 6, i + 60); g.fill(); }
+      icon(g, p.id, cx, y + sz / 2 + 3 + (i % 2) * 2, sz, on ? C.ink : C.lamp, (hash(i + 4) - .5) * .12); f.lines.forEach((l, k) => text(g, l, cx, y + sz + 7 + k * f.size * 1.35, f.size, on ? C.ink : C.card, { align: 'center', weight: 1.1 }));
+      this.hit({ x: b.x + (i % cols) * w, y, w, h }, { do: card ? { a: 'place', id: p.id } : null, zone: 'tool' });
+    });
+  }
+  book(s, b, half) {
+    const g = this.ctx, card = s.items.find(i => i.l.t === 'pad' && i.l.o === s.you), bh = clamp(b.h * .25, 46, 96), bw = b.w / 5, list = TROUBLES.filter(t => half == null || t.half === half);
+    SERVICES.forEach((v, i) => { const q = { x: b.x + i * bw, y: b.y, w: bw - 5, h: bh }, on = card?.svcs.includes(v); g.fillStyle = on ? C.ground : C.card; slab(g, q.x, q.y, q.w, q.h, v, 1.6); g.fill(); const z = clamp(bh * .15, 8, 13), is = Math.min(q.w * .8, bh - z - 15); icon(g, v, q.x + q.w / 2, q.y + is / 2 + 5, is, SVC_INK[v]); text(g, SERVICE_NAME[v], q.x + q.w / 2, q.y + bh - z - 5, fit(SERVICE_NAME[v], z, q.w - 4, 30, 5).size, C.ink, { align: 'center', weight: 1.15 }); this.hit(q, { do: { a: 'svc', s: v } }); });
+    const y = b.y + bh + 8, h = b.h - bh - 8, cols = list.length > 6 ? 2 : 1, rows = list.length / cols, rh = h / rows, cw = b.w / cols;
+    g.fillStyle = '#dbe6f3'; slab(g, b.x, y, b.w - 4, h, 31, 1.5); g.fill(); if (cols === 2) { g.fillStyle = C.ink; g.fillRect(b.x + cw - 3, y, 2.5, h); }
+    list.forEach((t, i) => {
+      const x = b.x + (i / rows | 0) * cw, yy = y + (i % rows) * rh, need = s.book[t.id], q = Math.min(rh * .82, cw * .16, 46), neu = s.changed.includes(t.id); if (i % rows) { g.strokeStyle = '#a9bbd0'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x + 6, yy); g.lineTo(x + cw - 10, yy - 1); g.stroke(); }
+      if (neu) { g.fillStyle = '#ffd24a'; slab(g, x + 3, yy + 2, cw - 10, rh - 4, i, 1); g.fill(); }
+      block(g, t.name, x + 8, yy, clamp(rh * .36, 8, 18), cw - need.length * q - 24, rh, C.ink, { middle: true, min: 6.5, weight: 1.1 }); need.forEach((v, k) => icon(g, v, x + cw - 10 - q * (need.length - k - .5), yy + rh / 2, q * .95, SVC_INK[v]));
+    });
+  }
+  keys(s, b, half) {
+    const g = this.ctx, card = s.items.find(i => i.l.t === 'pad' && i.l.o === s.you), wide = b.w > b.h * 1.25, sw = wide ? b.w * .27 : b.w, sh = wide ? b.h : b.h * .3, kb = wide ? { x: b.x, y: b.y, w: b.w - sw - 10, h: b.h } : { x: b.x, y: b.y, w: b.w, h: b.h - sh - 8 };
+    const list = KEYS.filter(k => half == null || k.half === half), cols = 4, rows = list.length / cols, w = kb.w / cols, h = kb.h / rows; this.hit(kb, { zone: 'hook' }); g.fillStyle = C.lamp; slab(g, kb.x, kb.y, kb.w, kb.h, 81, 2); g.fill();
+    list.forEach((k, i) => {
+      const cx = kb.x + (i % cols + .5) * w, y = kb.y + (i / cols | 0) * h, it = s.items.find(q => q.id === k.id), home = it?.l.t === 'hook', sz = Math.min(h * .8, w * 1.15); g.fillStyle = C.ink; g.beginPath(); g.arc(cx, y + 8, 4.5, 0, 7); g.fill();
+      if (home) { keyArt(g, k.svc, cx, y + sz / 2 + 10, sz, (i % 2 ? -.05 : .06)); this.hit({ x: cx - w / 2, y, w, h }, { item: k.id, kind: 'key', zone: 'hook' }); }
+      else { g.globalAlpha = .5; icon(g, k.svc, cx, y + h * .44, sz * .42, C.ink); g.globalAlpha = 1; text(g, it ? 'LOOSE' : 'OUT', cx, y + h * .44 + sz * .28, clamp(h * .1, 7, 13), C.ink, { align: 'center' }); }
+    });
+    const q = wide ? { x: b.x + b.w - sw, y: b.y + 4, w: sw, h: sh - 8 } : { x: b.x, y: b.y + b.h - sh, w: sw, h: sh - 4 }, ok = card && card.place && card.keys.length && card.fire == null;
+    g.fillStyle = '#7d1118'; slab(g, q.x, q.y + 6, q.w, q.h, 71, 2); g.fill(); g.fillStyle = ok ? '#f0323f' : '#8d5a62'; slab(g, q.x, q.y, q.w, q.h - 3, 72, 2); g.fill(); const f = fit('SEND', Math.min(q.h * .5, 56), q.w - 20); text(g, 'SEND', q.x + q.w / 2, q.y + q.h / 2 - f.size / 2 - 2, f.size, '#fff', { align: 'center', weight: 1.5 });
+    this.hit(q, { do: { a: 'send' }, zone: 'chute' });
+  }
+
+  call(s, now) {
+    const g = this.ctx, L = this.L, b = L.call, c = s.call; g.fillStyle = SVC_INK.fire; slab(g, b.x, b.y, b.w, b.h, 44, 3); g.fill(); this.hit(b, { zone: 'none' });
+    const hh = clamp(b.h * .13, 26, 52); icon(g, 'phone', b.x + hh * .75, b.y + hh * .6, hh * .95, '#ffffff', Math.sin(now * 16) * .05); const z = fit('WRITE DOWN TWO', hh * .46, b.w - hh * 2.6).size; text(g, c.picked.length ? 'ONE MORE' : 'WRITE DOWN TWO', b.x + hh * 1.45, b.y + hh * .36, z, '#fff', { weight: 1.3 });
+    g.fillStyle = '#ffd24a'; g.fillRect(b.x + 10, b.y + hh + 3, (b.w - 20) * clamp(c.left, 0, 1), 5);
+    const y = b.y + hh + 14, rh = (b.h - hh - 20) / 4;
+    c.lines.forEach((l, i) => { const a = this.fresh(`call${l}${s.you}`, now), q = { x: b.x + 9, y: y + i * rh, w: b.w - 18, h: rh - 6 }, on = c.picked.includes(i), shown = l.slice(0, Math.ceil(a * 60)); g.fillStyle = C.ink; slab(g, q.x, q.y + 3, q.w, q.h, i + 20, 1.5); g.fill(); g.fillStyle = on ? C.lamp : '#fff'; slab(g, q.x, q.y, q.w, q.h, i + 20, 1.5); g.fill();
+      const f = fit(l, clamp(rh * .34, 10, 21), q.w - 24, q.h - 4, 7); let left = shown.length; f.lines.forEach((ln, k) => { text(g, ln.slice(0, Math.max(0, left)), q.x + 12, q.y + (q.h - f.lines.length * f.size * 1.42 + f.size * .42) / 2 + k * f.size * 1.42, f.size, C.ink, { weight: 1.1 }); left -= ln.length + 1; }); this.hit(q, { do: { a: 'pick', i }, zone: 'none' }); });
+  }
+  bannerArt(s, now) {
+    const g = this.ctx, b = this.L.belt, a = this.fresh('ban' + s.banner.id, now), f = fit(s.banner.text, 27 * this.L.u + 3, this.W - 60, b.h * .42, 11), lh = f.size * 1.42, h = f.lines.length * lh + 20, y = b.y + b.h - h * .45;
+    g.save(); g.translate(this.W / 2, y + h / 2); g.rotate(-.03); const k = a < .12 ? 2 - a / .12 : 1; g.scale(k, k); const w = Math.max(...f.lines.map(l => measure(l, f.size))) + 44; g.fillStyle = '#ffd24a'; slab(g, -w / 2, -h / 2, w, h, 12, 4); g.fill(); g.strokeStyle = C.ink; g.lineWidth = 5; g.stroke(); f.lines.forEach((l, i) => text(g, l, 0, -h / 2 + 14 + i * lh, f.size, C.ink, { align: 'center', weight: 1.4 })); g.restore();
+  }
+  blackout(s, now, p) {
+    const c = this.darkC ||= canvas(1, 1); if (c.width !== this.cv.width || c.height !== this.cv.height) { c.width = this.cv.width; c.height = this.cv.height; } const d = c.getContext('2d'), L = this.L; d.setTransform(DPR, 0, 0, DPR, 0, 0); d.globalCompositeOperation = 'source-over'; d.clearRect(0, 0, this.W, this.H); d.fillStyle = 'rgba(14,4,20,.965)'; d.fillRect(0, 0, this.W, this.H);
+    d.globalCompositeOperation = 'destination-out'; const r = Math.min(this.W, this.H) * .24, hole = (x, y, r) => { for (const [k, a] of [[1, .5], [.78, 1]]) { d.fillStyle = `rgba(0,0,0,${a})`; d.beginPath(); d.ellipse(x, y, r * k, r * k * .94, 0, 0, 7); d.fill(); } };
+    const q = p || { x: this.W / 2, y: L.pad.y + L.pad.h / 2 }; hole(q.x, q.y, r); if (this.me(s).ring && Math.sin(now * 14) > 0) hole(L.phone.x + L.phone.w / 2, L.phone.y + L.phone.h * .42, L.phone.w * .5);
+    for (const i of s.items) if (i.fire != null && (i.l.o === s.you || i.l.t === 'belt')) { const f = i.l.t === 'belt' ? (mod((this.pos.get(i.id) ?? i.l.p) - this.seat(s) + .5, s.players.length) - .5) * this.W : L.pad.x + L.pad.w / 2; hole(f, i.l.t === 'belt' ? L.belt.y + L.belt.h / 2 : L.pad.y + L.pad.h / 2, r * (.6 + .08 * Math.sin(now * 17))); }
+    this.ctx.drawImage(c, 0, 0, this.W, this.H);
+  }
+
+  // Cut every stamp this room will need while people wait in the lobby, one screen per frame.
+  *warm(players) {
+    const tools = [...new Set(players.flatMap(p => p.tools))], book = Object.fromEntries(TROUBLES.map(t => [t.id, t.need])), you = 'me';
+    const base = { night: 1, you, left: 100, v: .17, burned: 1, changed: [], book, at: 0, radio: null, banner: null };
+    const crew = (t, o) => [{ id: you, name: 'YOU', ink: 0, on: true, tools: [t], ...o }, ...players.slice(1).map((p, i) => ({ id: 'x' + i, name: 'X', ink: i + 1, on: true, tools: [] }))];
+    const card = (id, place, l, o = {}) => ({ id, k: 'card', l, lines: ['A', 'B'], place, svcs: [], done: [], keys: [], notes: [], f: .5, s: 30, fire: null, ...o });
+    for (const t of tools) { yield { ...base, players: crew(t, {}), items: [] }; yield { ...base, players: crew(t, { ring: true }), items: KEYS.map(k => ({ id: k.id, k: 'key', svc: k.svc, l: { t: 'hook' } })) }; }
+    for (const p of PLACES) yield { ...base, players: crew(tools[0], {}), items: [card('c1', p.id, { t: 'pad', o: you }), card('c2', p.id, { t: 'belt', p: .5 }), card('c3', p.id, { t: 'slot', o: you, i: 0 })] };
+    for (const v of SERVICES) yield { ...base, players: crew(tools[0], {}), items: [card('c1', null, { t: 'pad', o: you }, { svcs: [v], keys: [KEYS.find(k => k.svc === v).id], fire: .5 }), card('c2', null, { t: 'belt', p: .5 }, { svcs: [v] }), { id: KEYS.find(k => k.svc === v).id, k: 'key', svc: v, l: { t: 'belt', p: .3 } }] };
+    yield { ...base, players: crew(tools[0], {}), items: [{ id: 'm0', k: 'mug', l: { t: 'belt', p: .5 } }, { id: 'r1', k: 'raccoon', hits: 0, ate: 0, l: { t: 'belt', p: .2 } }], call: { lines: ['A'], picked: [], left: 1 } };
+  }
+
+  // Behind the menus: the machine running with nobody at the desks.
+  idle(now, dt, y = null) {
+    this.hits = []; this.clear(); const g = this.ctx, h = clamp(this.H * .17, 80, 170), b = { x: 0, y: y ?? this.H * .3, w: this.W, h }, a = this.beltArt(b, now, dt, .05), gap = h * 1.65, n = Math.ceil(this.W / gap) + 2;
+    const cast = [{ id: 'c1', k: 'card', place: 'shrimp', svcs: ['fire'], done: [], keys: [], notes: [{ n: 0, ink: 0 }], f: .7, s: 44, fire: null }, { id: 'k2', k: 'key', svc: 'fire' }, { id: 'r1', k: 'raccoon', ate: 1, hits: 0 }, { id: 'c2', k: 'card', place: 'gorilla', svcs: ['police', 'medic'], done: [], keys: [], notes: [], f: .1, s: 3, fire: .5 }, { id: 'm0', k: 'mug' }, { id: 'c3', k: 'card', place: null, svcs: [], done: [], keys: [], notes: [{ n: 1, ink: 1 }], f: .9, s: 60, fire: null }, { id: 'k7', k: 'key', svc: 'critter' }];
+    const off = this.roll, first = Math.floor(-off / gap) - 1; for (let i = first; i <= first + n + 1; i++) this.thing(cast[mod(i, cast.length)], i * gap + off, a.y + a.h / 2, a.h * .76, now);
+  }
+}
+export { inBox };

@@ -1,0 +1,142 @@
+import { setDPR, label, C } from './ink.js';
+import { View, inBox } from './view.js';
+import { INKS } from './shared/content.js';
+import * as snd from './sound.js';
+import { dial, hosting } from './net.js';
+import { Practice } from './shared/practice.js';
+
+const $ = id => document.getElementById(id), ui = $('ui'), cv = $('game'), view = new View(cv);
+let prac = null, learned = false, warming = null, warmFor = '', ws = null, snap = null, screen = '', room = null, pointer = null, down = null, err = '', tries = 0, idleY = null, lastRadio = null, quitting = false, connecting = false;
+const save = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch { } } };
+
+function resize() {
+  const s = getComputedStyle($('safe')), n = k => parseFloat(s[k]) || 0; setDPR(Math.min(2.5, window.devicePixelRatio || 1));
+  view.resize(innerWidth, innerHeight, { t: n('paddingTop'), r: n('paddingRight'), b: n('paddingBottom'), l: n('paddingLeft') });
+  if (document.activeElement?.tagName !== 'INPUT') { screen = ''; show(); }
+}
+
+// What is on screen: the practice shift if one is running, otherwise the room.
+const now = () => prac ? prac.snap : snap;
+function practice() { prac = { game: new Practice((ui.querySelector('#name')?.value || snap?.players.find(p => p.id === snap.you)?.name || 'YOU').toUpperCase().replace(/[^A-Z0-9 .!?'-]/g, '').trim().slice(0, 10) || 'YOU'), snap: null }; const n = ui.querySelector('#name'); if (n) localStorage.setItem('nd-name', n.value); view.tab = null; view.seen.clear(); lastRadio = null; if (snap) send({ a: 'prac', on: true }); stepPractice(0); show(); }
+function stopPractice(finished) { prac = null; down = null; snd.ring(false); learned = finished; if (finished) { localStorage.setItem('nd-learned', '1'); snd.play('won'); } send({ a: 'prac', on: false }); screen = ''; show(); }
+function stepPractice(dt) { const g = prac.game; g.tick(dt); if (g.ended) return stopPractice(true); const old = prac.snap; prac.snap = { ...g.snapshot(), at: performance.now() / 1000 }; effects(g.g.fx.splice(0), old, prac.snap); }
+
+// ---- menus ----
+const el = (tag, o = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(o)) k.startsWith('on') ? e[k] = v : k === 'class' ? e.className = v : k === 'style' ? e.style.cssText = v : e.setAttribute(k, v); e.append(...kids.filter(x => x != null)); return e; };
+const inner = () => Math.min(innerWidth - 36, 460);
+const btn = (t, fn, cls = '', size = 19) => el('button', { type: 'button', class: 'b ' + cls, 'aria-label': t, onclick: () => { snd.wake(); snd.play('thunk', .6); fn(); } }, label(t, size, cls.includes('go') ? C.lamp : C.ink, { weight: 1.3 }));
+function show() {
+  const want = prac ? 'night' : learned ? 'learned' : connecting && !room ? 'wait' : !room ? 'menu' + err : !snap ? 'wait' : snap.phase === 'night' ? 'night' : snap.phase === 'report' ? 'report' + snap.players.map(p => p.id + p.on) : 'lobby' + snap.players.map(p => p.id + p.on + p.prac);
+  if (want === screen) return; screen = want; document.body.classList.toggle('playing', want === 'night'); ui.replaceChildren(); idleY = null;
+  if (want === 'night') return; const scroll = ui.scrollTop;
+  if (want === 'learned') graduate(); else if (want.startsWith('menu')) menu(); else if (want === 'wait') ui.append(label('CONNECTING', 24)); else if (want.startsWith('lobby')) lobby(); else report(); ui.scrollTop = scroll;
+}
+function gapForBelt() { const g = el('div', { style: `height:${Math.max(80, Math.min(170, innerHeight * .17)) + 18}px;width:100%;flex:none` }); requestAnimationFrame(() => { idleY = () => g.getBoundingClientRect().top + 4; }); return g; }
+const firstTime = () => !localStorage.getItem('nd-learned');
+function graduate() {
+  const back = () => { learned = false; screen = ''; show(); };
+  ui.append(label('DOT WENT HOME', Math.min(76, (innerWidth - 40) / 8.6), C.ink, { weight: 1.35 }), gapForBelt(), el('div', { class: 'two' },
+    el('div', { class: 'col' }, ...(snap ? [btn('BACK TO THE ROOM', back, 'go', 20)] : [btn('TO THE REAL PHONES', back, 'go', 20)]), btn('PRACTICE AGAIN', () => { learned = false; practice(); }, '', 15)),
+    el('div', { class: 'col' }, ...['She left a note. "Five burned cards and the night is over."', '"If a card came to you with the wrong lines on it, drop it on your phone and call them back."', '"You can stamp HURRY or HUH? on a card before you pass it. That is how you talk here."', '"The raccoon is not staff."'].map(t => label(t.replaceAll('"', ''), 14.5, C.ink, { maxW: inner(), weight: 1.05 })))));
+}
+function menu() {
+  const name = el('input', { id: 'name', maxlength: 10, placeholder: 'YOUR NAME', 'aria-label': 'Your name', autocomplete: 'nickname', value: localStorage.getItem('nd-name') || '' });
+  const code = el('input', { id: 'code', maxlength: 4, placeholder: 'ROOM CODE', 'aria-label': 'Room code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', value: location.hash.slice(1, 5).toUpperCase() });
+  const go = c => { localStorage.setItem('nd-name', name.value); connect({ code: c, name: name.value }); };
+  const join = () => code.value.trim().length === 4 ? go(code.value) : code.focus();
+  code.onkeydown = e => { if (e.key === 'Enter') join(); }; const big = Math.min(96, (innerWidth - 40) / 6.4, innerHeight * .15);
+  const invited = code.value.length === 4;
+  ui.append(label('NEXT DESK', big, C.ink, { weight: 1.35 }), gapForBelt(), el('div', { class: 'col' }, label('911 for one very bad parking lot. One belt runs through everybody\'s screen. Two to six friends, or alone.', 15, C.ink, { maxW: inner(), weight: 1.05 }), err ? el('div', { class: 'err', role: 'alert' }, err) : null, name,
+    ...(invited ? [el('div', { class: 'row' }, code, btn(`JOIN YOUR FRIENDS`, join, 'go grow')), btn('OPEN A NEW ROOM', () => go(''), 'grow')] : [btn('OPEN A ROOM', () => go(''), 'go', 22), el('div', { class: 'row', style: 'flex-wrap:nowrap' }, code, btn('JOIN', join))]), btn(firstTime() ? 'FIRST TIME? PRACTICE WITH DOT' : 'PRACTICE WITH DOT', practice, '', 15)));
+  if (!invited) ui.querySelector('.b.go').style.width = '100%';
+}
+const people = () => snap.players.map(p => el('div', { class: 'who' }, el('i', { style: `background:${INKS[p.ink]}` }), label(p.name + (p.id === snap.you ? ' - YOU' : '') + (p.on ? '' : ' - LOST SIGNAL') + (p.prac ? ' - PRACTICING' : ''), 18, C.ink, { weight: 1.2 })));
+async function share() {
+  const url = `${location.origin}${location.pathname}${location.search}#${room.code}`; try { if (navigator.share && matchMedia('(pointer:coarse)').matches) return await navigator.share({ title: 'Next Desk', text: `Room ${room.code}`, url }); await navigator.clipboard.writeText(url); flash('LINK COPIED'); } catch (e) { if (e?.name !== 'AbortError') prompt('Send this to your friends', url); }
+}
+function flash(t) { const b = ui.querySelector('#share'); if (!b) return; b.replaceChildren(label(t, 19, C.ink, { weight: 1.3 })); setTimeout(() => { if (b.isConnected) b.replaceChildren(label('COPY THE LINK', 19, C.ink, { weight: 1.3 })); }, 1600); }
+function lobby() {
+  const s = btn('COPY THE LINK', share, 'grow'); s.id = 'share'; const n = snap.players.length;
+  ui.append(label(`ROOM ${room.code}`, Math.min(80, (innerWidth - 40) / 7.4, innerHeight * .13), C.ink, { weight: 1.35 }), gapForBelt(), el('div', { class: 'two' },
+    el('div', { class: 'col' }, ...people(), hosting ? label('This room runs on your device. Keep this page open until you are all done.', 13.5, C.ink, { maxW: inner(), weight: 1.1 }) : null, el('div', { class: 'row' }, s, btn(n > 1 ? 'START THE NIGHT' : 'START ALONE', () => send({ a: 'start' }), 'go grow')), el('div', { class: 'row' }, btn(firstTime() ? 'FIRST TIME? PRACTICE' : 'PRACTICE', practice, 'grow', 15), btn('LEAVE', leave, '', 14))),
+    el('div', { class: 'col' }, ...['Answer the phone. Write down where they are and what is wrong.', 'One desk has the map, one has the rulebook, one has the truck keys. Pass the card along the belt until all three have had it.', 'Cards have a fuse. Burning cards set fire to their neighbours. Coffee puts them out and smears a stamp.', 'Tap a friend at the top of the screen to ring their bell.'].map(t => label(t, 13.5, C.ink, { maxW: inner(), weight: 1.05 })))));
+}
+const DEEDS = { hotPotato: n => `PASSED ON ${n} BURNING CARD${n > 1 ? 'S' : ''}`, doused: n => `WASTED ${n} COFFEE${n > 1 ? 'S' : ''} ON FIRES`, shooed: n => `SLAPPED THE RACCOON ${n} TIME${n > 1 ? 'S' : ''}`, sent: n => `SENT ${n} TRUCK RUN${n > 1 ? 'S' : ''}`, calls: n => `TOOK ${n} CALL${n > 1 ? 'S' : ''}`, stamps: n => `STAMPED ${n} TIME${n > 1 ? 'S' : ''}`, passed: n => `PUSHED ${n} THING${n > 1 ? 'S' : ''} NEXT DOOR` };
+function deedOf(id) { const all = snap.deeds, mine = all.find(d => d.id === id)?.d || {}; let best = null, top = -1; for (const k in DEEDS) { if (!mine[k]) continue; const sum = all.reduce((a, d) => a + (d.d[k] || 0), 0), v = mine[k] / sum + (k === 'hotPotato' ? .3 : k === 'doused' ? .15 : k === 'passed' ? -.3 : 0); if (v > top) { top = v; best = k; } } return best ? DEEDS[best](mine[best]) : 'WATCHED THE BELT GO BY'; }
+function report() {
+  const w = snap.won, big = Math.min(72, (innerWidth - 40) / 8.2);
+  ui.append(el('div', { class: 'col wide' }, label(w ? `NIGHT ${snap.night} DONE` : 'ALL BURNED UP', big, C.ink, { weight: 1.35 }), label(`${snap.helped} HELPED. ${snap.burned} LOST. ${snap.points} POINTS, ${snap.total} SO FAR`, 17, C.ink, { maxW: innerWidth - 40, weight: 1.15 }),
+    el('div', { class: 'row' }, btn(w ? `NIGHT ${snap.night + 1}` : `TRY NIGHT ${snap.night} AGAIN`, () => send({ a: 'start' }), 'go grow', 22), btn('LEAVE', leave, '', 14)),
+    el('div', { class: 'two' }, el('div', { class: 'col' }, ...snap.players.map(p => el('div', { class: 'who' }, el('i', { style: `background:${INKS[p.ink]}` }), label(`${p.name} ${deedOf(p.id)}`, 14.5, C.ink, { maxW: inner() - 30, weight: 1.1 })))), el('div', { class: 'log' }, ...snap.log.map(l => el('p', { class: l.good ? 'good' : '' }, l.text))))));
+}
+
+// ---- network ----
+function send(m) { if (prac && m.a !== 'prac') return m.a === 'skip' ? stopPractice(false) : m.a === 'leave' || m.a === 'start' ? null : prac.game.act(m); if (ws?.readyState === 1) ws.send(m); }
+function leave() { quitting = true; send({ a: 'leave' }); ws?.close(); ws = null; room = snap = null; save.set('nd-room', null); history.replaceState(null, '', location.pathname + location.search); err = ''; screen = ''; show(); }
+function connect(j) {
+  if (connecting) return; connecting = true; quitting = false; err = ''; const s = ws = dial(j); show();
+  s.onopen = () => { connecting = false; s.send({ a: 'join', ...j }); };
+  s.onmessage = e => {
+    if (s !== ws) return; const m = e.data;
+    if (m.e === 'error') { err = m.text; connecting = false; room = snap = null; save.set('nd-room', null); quitting = true; s.close(); show(); }
+    else if (m.e === 'joined') { tries = 0; room = { code: m.code, token: m.token, name: j.name }; save.set('nd-room', hosting ? null : JSON.stringify(room)); history.replaceState(null, '', '#' + m.code); if (hosting) keepAwake(); show(); }
+    else if (m.e === 's') { const old = snap; snap = { ...m.s, at: performance.now() / 1000, radio: lastRadio }; if (snap.phase === 'night') { if (prac) stopPractice(false); learned = false; } if (!prac) effects(m.fx, old, snap); show(); }
+  };
+  s.onclose = e => {
+    connecting = false; if (s !== ws || quitting) return; snd.ring(false);
+    if (e.code === 4001) { room = snap = null; err = 'You opened this desk in another tab.'; return show(); }
+    if (room && tries++ < 12) { snap = null; show(); setTimeout(() => connect({ ...room }), Math.min(4000, 400 * tries)); }
+    else { room = snap = null; tries = 0; err = 'The server is not answering.'; show(); }
+  };
+}
+function effects(fx, old, snap) {
+  const me = snap.you;
+  for (const f of fx) {
+    const mine = f.o === me || f.to === me || f.o == null; if (f.k === 'poke' && f.to !== me) { if (f.from === me) snd.play('clink', .6); continue; } if (f.k === 'nope' && !mine) continue;
+    snd.play(f.k, mine ? 1 : .22);
+    if (f.k === 'poke') { view.shake = .4; buzz(80); const p = snap.players.find(p => p.id === f.from); lastRadio = { text: `${p?.name || 'SOMEONE'} RINGS YOUR BELL!`, good: true, at: performance.now() / 1000 }; }
+    if (f.k === 'radio') lastRadio = { text: f.text, good: f.good, at: performance.now() / 1000 }; if (f.k === 'nope') { lastRadio = { text: f.text, good: false, at: performance.now() / 1000 }; view.shake = .2; }
+    if (f.k === 'ash') view.shake = .45; if (f.k === 'thunk' && mine) { view.shake = Math.max(view.shake, .09); buzz(12); }
+  }
+  snap.radio = lastRadio; const ph = snap.phase === 'night', meP = snap.players.find(p => p.id === me); snd.ring(ph && !!meP?.ring); if (ph && meP?.ring && !old?.players?.find(p => p.id === me)?.ring) buzz([60, 60, 60]);
+  const a = snap.call?.lines.length || 0, b = old?.call?.lines.length || 0; if (a > b) snd.mumble(snap.call.lines[a - 1]); if (ph && old?.phase !== 'night') { lastRadio = snap.radio = null; view.seen.clear(); keepAwake(); }
+}
+const buzz = p => { if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(p); };
+let lock = null; async function keepAwake() { try { lock = await navigator.wakeLock?.request('screen'); } catch { } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (hosting || now()?.phase === 'night')) keepAwake(); });
+
+// ---- hands ----
+let handAt = 0; const night = () => now()?.phase === 'night';
+const point = e => ({ x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse' });
+cv.addEventListener('pointerdown', e => { if (!night() || down) return; snd.wake(); e.preventDefault(); pointer = point(e); try { cv.setPointerCapture(e.pointerId); } catch { } const h = view.at(pointer.x, pointer.y); down = { id: e.pointerId, x: pointer.x, y: pointer.y, h, drag: false }; });
+cv.addEventListener('pointermove', e => {
+  if (!night()) return; if (down && e.pointerId !== down.id) return; pointer = point(e); const t = performance.now(); if (t - handAt > 120) { handAt = t; send({ a: 'hand', x: +(pointer.x / innerWidth).toFixed(2), y: +(pointer.y / innerHeight).toFixed(2) }); }
+  if (down && !down.drag && down.h?.item && down.h.kind !== 'raccoon' && Math.hypot(pointer.x - down.x, pointer.y - down.y) > 9) { down.drag = true; send({ a: 'grab', id: down.h.item }); }
+});
+function release(e, cancel) {
+  if (!down || e.pointerId !== down.id) return; const d = down; down = null; if (!night()) return; pointer = point(e);
+  if (d.drag) return send({ a: 'drop', to: cancel ? { t: 'belt', x: .5 } : target(pointer.x, pointer.y, d.h.item) });
+  if (cancel) return; const h = d.h; if (!h || !inBox(view.at(pointer.x, pointer.y) === h ? h : { x: d.x - 25, y: d.y - 25, w: 50, h: 50 }, pointer.x, pointer.y)) return;
+  if (h.tab) { view.tab = h.tab; snd.play('paper'); } else if (h.item) { if (!h.big || now().items.find(i => i.id === h.item)?.fire != null) send({ a: 'tap', id: h.item }); } else if (h.do) send(h.do);
+}
+cv.addEventListener('pointerup', e => release(e)); cv.addEventListener('pointercancel', e => release(e, true)); cv.addEventListener('contextmenu', e => e.preventDefault());
+function target(x, y, id) {
+  const b = view.L.belt; for (let i = view.hits.length - 1; i >= 0; i--) { const h = view.hits[i]; if (!inBox(h, x, y, h.m || 0) || h.item === id) continue; if (h.zone === 'belt') return h.item && h.kind === 'card' ? { t: 'on', id: h.item, x: x / view.W } : { t: 'belt', x: x / view.W }; if (h.zone === 'slot') return { t: 'slot', i: h.i }; if (['pad', 'phone', 'hook', 'chute'].includes(h.zone)) return { t: h.zone }; }
+  return y < b.y + b.h + 10 ? { t: 'belt', x: x / view.W } : { t: 'none' };
+}
+addEventListener('keydown', e => { if (!night() || e.repeat || e.metaKey || e.ctrlKey) return; snd.wake(); const n = +e.key; if (now().call && n >= 1 && n <= 4) send({ a: 'pick', i: n - 1 }); else if (e.code === 'Space') { e.preventDefault(); send({ a: 'answer' }); } else if (e.key === 'Enter' || e.key === 'ArrowRight') send({ a: 'next' }); else if (e.key.toLowerCase() === 's') send({ a: 'send' }); else if (e.key.toLowerCase() === 'm') setMute(!snd.muted); });
+function setMute(v) { snd.mute(v); $('mute').replaceChildren(label(v ? 'SOUND OFF' : 'SOUND ON', 11, C.ink, { weight: 1.2 })); $('mute').setAttribute('aria-label', v ? 'Turn sound on' : 'Turn sound off'); } $('mute').onclick = () => { snd.wake(); setMute(!snd.muted); }; setMute(snd.muted);
+
+// Closing this tab would close the room for everyone in it.
+addEventListener('beforeunload', e => { if (hosting?.friends()) e.preventDefault(); });
+let last = performance.now() / 1000;
+function frame() { const t = performance.now() / 1000, dt = Math.min(.1, t - last); last = t; if (prac) stepPractice(dt); if (night()) view.night(now(), t, dt, pointer); else { prepare(t); view.idle(t, dt, snap?.phase === 'report' ? innerHeight + 50 : idleY?.()); } requestAnimationFrame(frame); }
+const DRILL = [{ name: 'A', ink: 0, tools: ['map', 'keys'] }, { name: 'B', ink: 1, tools: ['book'] }];
+function prepare(t) {
+  if (snap && snap.phase !== 'lobby') return; const who = snap ? snap.players : DRILL, key = who.map(p => p.tools).join() + innerWidth + 'x' + innerHeight; if (key !== warmFor) { warmFor = key; warming = view.warm(who); }
+  const s = warming?.next().value; if (s) { view.night({ ...s, at: t }, t, 0, null); view.pos.clear(); view.seen.clear(); } else warming = null;
+}
+addEventListener('resize', resize); resize();
+try { const r = JSON.parse(save.get('nd-room')); if (r?.token && (!location.hash || location.hash.slice(1) === r.code)) { room = r; show(); connect(r); } } catch { }
+frame();
+if (location.hostname === 'localhost' || new URLSearchParams(location.search).has('debug')) window.nd = { view, get snap() { return now(); }, send };

@@ -1,0 +1,22 @@
+{
+  "name": "next-desk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Co-op 911 dispatch game. One conveyor belt runs through every player's screen.",
+  "scripts": {
+    "start": "node server.js",
+    "build": "./build.sh",
+    "test:p2p": "node test/p2p.js",
+    "test": "node --test test/sim.test.js test/net.test.js test/practice.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "peerjs": "^1.5.5"
+  }
+}

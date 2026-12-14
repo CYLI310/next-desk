@@ -14,6 +14,7 @@ const S = {
   poke(v) { tone(1480, .7, { type: 'sine', vol: .4 * v }); tone(2960, .4, { type: 'sine', vol: .14 * v }); }, banner(v) { tone(392, .12, { vol: .16 * v }); tone(523, .2, { vol: .16 * v, at: .1 }); },
   won(v) { [392, 523, 659, 784, 1046].forEach((f, i) => tone(f, .25, { type: 'triangle', vol: .3 * v, at: i * .11 })); }, lost(v) { [392, 370, 349, 262].forEach((f, i) => tone(f, .35, { type: 'sawtooth', vol: .14 * v, at: i * .24 })); }, throw(v) { hiss(.28, { f: 1500, q: .8, vol: .35 * v }); tone(260, .25, { type: 'sine', vol: .14 * v, to: 720 }); }, catch(v) { hiss(.08, { f: 1900, vol: .4 * v }); tone(170, .08, { type: 'sine', vol: .5 * v, to: 80 }); },
   jam(v) { tone(88, .8, { type: 'sawtooth', vol: .3 * v, to: 34 }); for (let i = 0; i < 5; i++) hiss(.07, { f: 320, q: 2, vol: .6 * v, at: i * .11 }); }, unjam(v) { tone(60, .2, { type: 'sine', vol: .9 * v, to: 190 }); hiss(.35, { f: 800, vol: .4 * v }); },
+  shutter(v) { for (let i = 0; i < 7; i++) hiss(.035, { f: 900 + i * 90, q: 3, vol: .3 * v, at: i * .036 }); tone(70, .12, { type: 'sine', vol: .5 * v, at: .26, to: 40 }); },
   ring() {}, event() {}, radio() {},
 };
 export function play(k, v = 1) { if (ac && ac.state === 'running' && S[k]) S[k](v); }

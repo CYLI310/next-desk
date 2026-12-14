@@ -28,7 +28,7 @@ test('no moment of any night fails to draw', () => {
     const v = new View(canvas()); v.resize(...SIZES[seed % 5], safe); for (const s of v.warm(g.snapshot('p0').players)) v.night({ ...s, at: 0 }, 0, 0, null);
     const bots = g.players.slice(1).map(p => new Bot(g, p.id, { rand })), me = 'p0'; let t = 0;
     while (g.phase === 'night' && t < 150) {
-      g.tick(0.05); t += 0.05; bots.forEach(b => b.tick(0.05)); g.fx.length = 0; if (g.phase !== 'night' || rand() > .25) continue;
+      g.tick(0.05); t += 0.05; bots.forEach(b => b.tick(0.05)); g.fx.splice(0).forEach(f => v.event(f)); if (g.phase !== 'night' || rand() > .25) continue;
       v.night({ ...g.snapshot(me), at: t }, t, .05, { x: rand() * v.W, y: rand() * v.H, touch: rand() < .5 }); drawn++;
       const h = v.hits[Math.floor(rand() * v.hits.length)]; if (!h || rand() > .5) continue;
       if (h.pull) g.act(me, { a: 'pull', on: rand() < .8 }); else if (h.tab) v.tab = h.tab; else if (h.do) g.act(me, h.do); else if (h.item) { if (rand() < .5) g.act(me, { a: 'tap', id: h.item }); else { g.act(me, { a: 'grab', id: h.item }); const q = v.hits[Math.floor(rand() * v.hits.length)]; v.aim = { to: { t: q.zone, id: q.id }, box: q, label: 'TEST' }; v.night({ ...g.snapshot(me), at: t }, t, .05, { x: 50, y: 50 }); g.act(me, { a: 'drop', to: { t: q.zone, i: q.i, id: q.id ?? q.item, x: rand() } }); v.aim = null; } }

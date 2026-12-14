@@ -1,5 +1,5 @@
-import { setDPR, forget, canvas, label, C } from './ink.js';
-import { View, inBox } from './view.js';
+import { setDPR, forget, canvas, label, title, C } from './ink.js';
+import { View, inBox, calm } from './view.js';
 import { INKS, DEALS, MODES, LEVELS, LENGTHS, LIVES, TWISTS, CREWS } from './shared/content.js';
 import * as snd from './sound.js';
 import { dial, hosting } from './net.js';
@@ -8,7 +8,7 @@ import { Practice } from './shared/practice.js';
 // Inside the iOS and Android apps. Plugins are there only when the app registered them.
 const APP = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins : null, SITE = 'https://cyli310.github.io/next-desk/';
 const $ = id => document.getElementById(id), muteBtn = $('mute'), ui = $('ui'), cv = $('game'), view = new View(cv);
-let prac = null, learned = false, warming = null, warmFor = '', ws = null, snap = null, screen = '', room = null, pointer = null, down = null, err = '', tries = 0, idleY = null, lastRadio = null, quitting = false, connecting = false, hello = false, more = false;
+let prac = null, learned = false, warming = null, warmFor = '', ws = null, snap = null, screen = '', room = null, pointer = null, down = null, err = '', tries = 0, idleY = null, lastRadio = null, quitting = false, connecting = false, hello = false, more = false, shown = '', curtain = false, held = null, known = new Set();
 const save = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch { } } };
 
 let shape = '';
@@ -32,7 +32,7 @@ function resize() {
 
 // What is on screen: the practice shift if one is running, otherwise the room.
 const now = () => prac ? prac.snap : snap;
-function practice() { prac = { game: new Practice((ui.querySelector('#name')?.value || snap?.players.find(p => p.id === snap.you)?.name || 'YOU').toUpperCase().replace(/[^A-Z0-9 .!?'-]/g, '').trim().slice(0, 10) || 'YOU'), snap: null }; const n = ui.querySelector('#name'); if (n) localStorage.setItem('nd-name', n.value); view.tab = null; view.seen.clear(); lastRadio = null; if (snap) send({ a: 'prac', on: true }); stepPractice(0); show(); }
+function practice() { prac = { game: new Practice((ui.querySelector('#name')?.value || snap?.players.find(p => p.id === snap.you)?.name || 'YOU').toUpperCase().replace(/[^A-Z0-9 .!?'-]/g, '').trim().slice(0, 10) || 'YOU'), snap: null }; const n = ui.querySelector('#name'); if (n) localStorage.setItem('nd-name', n.value); view.tab = null; view.reset(); lastRadio = null; if (snap) send({ a: 'prac', on: true }); stepPractice(0); show(); }
 function stopPractice(finished) { localStorage.setItem('nd-met', '1'); prac = null; down = null; snd.ring(false); learned = finished; if (finished) { localStorage.setItem('nd-learned', '1'); snd.play('won'); } send({ a: 'prac', on: false }); screen = ''; show(); }
 function stepPractice(dt) { const g = prac.game; g.tick(dt); if (g.ended) return stopPractice(true); const old = prac.snap; prac.snap = { ...g.snapshot(), at: performance.now() / 1000 }; effects(g.g.fx.splice(0), old, prac.snap); }
 
@@ -43,18 +43,24 @@ const avail = () => { const m = measure(); return innerWidth - 36 - m[4] - m[6];
 const btn = (t, fn, cls = '', size = 19) => el('button', { type: 'button', class: 'b ' + cls, 'aria-label': t, onclick: () => { snd.wake(); snd.play('thunk', .6); fn(); } }, label(t, size, cls.includes('go') ? C.lamp : C.ink, { weight: 1.3 }));
 function show() {
   const want = prac ? 'night' : hello ? 'hello' : learned ? 'learned' : connecting && !room ? 'wait' : !room ? 'menu' + err : !snap ? 'wait' : snap.phase === 'night' ? 'night' : snap.phase === 'report' ? 'report' + snap.short + snap.players.map(p => p.id + p.on + p.vote) : 'lobby' + more + JSON.stringify(snap.rules) + snap.players.map(p => p.id + p.on + p.prac);
-  if (want === screen) return; const at = document.activeElement?.getAttribute?.('aria-label'); screen = want; document.body.classList.toggle('playing', want === 'night'); document.body.classList.toggle('split', split()); ui.replaceChildren(); idleY = null;
+  // Going to work and coming back: the shop shutter drops, the room changes behind it, the shutter goes up.
+  if (curtain) return; const kind = want.match(/^[a-z]+/)[0], was = shown;
+  if (was && (was === 'night') !== (kind === 'night') && !calm() && !document.hidden) {
+    curtain = true; view.down = null; held = was === 'night' ? lastNight : null; const c = $('shutter'); c.className = 'shut'; snd.play('shutter', .7);
+    return setTimeout(() => { curtain = false; held = null; shown = ''; screen = ''; show(); requestAnimationFrame(() => { c.className = 'open'; }); }, 300);
+  }
+  if (want === screen) return; shown = kind; ui.classList.toggle('enter', was !== kind); if (kind !== 'lobby') known = new Set(); const at = document.activeElement?.getAttribute?.('aria-label'); screen = want; document.body.classList.toggle('playing', want === 'night'); document.body.classList.toggle('split', split()); ui.replaceChildren(); idleY = null;
   if (want === 'night') return; const scroll = ui.scrollTop;
   if (want === 'hello') welcome(); else if (want === 'learned') graduate(); else if (want.startsWith('menu')) menu(); else if (want === 'wait') ui.append(label('CONNECTING', 24)); else if (want.startsWith('lobby')) lobby(); else report(); ui.append(muteBtn); ui.scrollTop = scroll; if (at) [...ui.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === at)?.focus({ preventScroll: true });
 }
 function gapForBelt() { const g = el('div', { style: `height:${Math.max(80, Math.min(170, innerHeight * .17)) + 18}px;width:100%;flex:none` }); requestAnimationFrame(() => { idleY = () => g.getBoundingClientRect().top + 4; }); return g; }
 // The very first visit: a moment of title while the stamps get cut, then Dot's phone rings.
-function welcome() { ui.append(label('WHOSE 911?', Math.min(96, (avail() - 4) / 6.4, innerHeight * .15), C.ink, { weight: 1.35 }), gapForBelt(), el('div', { class: 'col' }, label(PITCH, 15, C.ink, { maxW: inner(false), weight: 1.05 }), label('YOUR FIRST SHIFT IS STARTING', 22, C.ink, { maxW: inner(false), weight: 1.3 }))); }
+function welcome() { ui.append(title('WHOSE 911?', Math.min(96, (avail() - 4) / 6.6, innerHeight * .15), { weight: 1.35, maxW: avail() }), gapForBelt(), el('div', { class: 'col' }, label(PITCH, 15, C.ink, { maxW: inner(false), weight: 1.05 }), label('YOUR FIRST SHIFT IS STARTING', 22, C.ink, { maxW: inner(false), weight: 1.3 }))); }
 const PITCH = '911 for one very bad parking lot. One belt runs through everybody\'s screen. Two to six friends, or alone.';
 const firstTime = () => !localStorage.getItem('nd-learned');
 function graduate() {
   const back = () => { learned = false; screen = ''; show(); };
-  ui.append(label('DOT WENT HOME', Math.min(76, (avail() - 4) / 8.6), C.ink, { weight: 1.35 }), gapForBelt(), el('div', { class: 'two' },
+  ui.append(title('DOT WENT HOME', Math.min(76, (avail() - 4) / 9), { weight: 1.35, maxW: avail() }), gapForBelt(), el('div', { class: 'two' },
     el('div', { class: 'col' }, ...(snap ? [btn('BACK TO THE ROOM', back, 'go', 20)] : [btn('TO THE REAL PHONES', back, 'go', 20)]), btn('PRACTICE AGAIN', () => { learned = false; practice(); }, '', 15)),
     el('div', { class: 'col' }, ...['She left a note. "Five burned cards and the night is over."', '"If a card came to you with the wrong lines on it, drop it on your phone and call them back."', '"You can stamp HURRY or HUH? on a card before you pass it. That is how you talk here."', '"Drop something on a friend\'s name and you throw it at them. Even coffee. Mostly coffee."', '"If it is Greg, hang up."'].map(t => label(t.replaceAll('"', ''), 14.5, C.ink, { maxW: inner(), weight: 1.05 })))));
 }
@@ -63,15 +69,16 @@ function menu() {
   const code = el('input', { id: 'code', maxlength: 4, placeholder: 'ROOM CODE', 'aria-label': 'Room code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', value: location.hash.slice(1, 5).toUpperCase() });
   const go = c => { localStorage.setItem('nd-name', name.value); connect({ code: c, name: name.value }); };
   const join = () => code.value.trim().length === 4 ? go(code.value) : code.focus();
-  code.onkeydown = e => { if (e.key === 'Enter') join(); }; const big = Math.min(96, (avail() - 4) / 6.4, innerHeight * .15);
+  code.onkeydown = e => { if (e.key === 'Enter') join(); }; const big = Math.min(96, (avail() - 4) / 6.6, innerHeight * .15);
   const invited = code.value.length === 4;
   // A phone on its side has no height to spare, so the words go next to the buttons.
   const side = split() && innerHeight < 520, w = inner(side), practiceBtn = btn(firstTime() ? 'FIRST TIME? PRACTICE WITH DOT' : 'PRACTICE WITH DOT', practice, '', 15), words = [label(PITCH, 15, C.ink, { maxW: w, weight: 1.05 }), err ? el('div', { class: 'err', role: 'alert' }, err) : null];
   const ways = [name, ...(invited ? [el('div', { class: 'row' }, code, btn(`JOIN YOUR FRIENDS`, join, 'go grow')), btn('OPEN A NEW ROOM', () => go(''), 'grow')] : [btn('OPEN A ROOM', () => go(''), 'go', 22), el('div', { class: 'row', style: 'flex-wrap:nowrap' }, code, btn('JOIN', join))])];
-  ui.append(label('WHOSE 911?', big, C.ink, { weight: 1.35 }), gapForBelt(), side ? el('div', { class: 'two' }, el('div', { class: 'col' }, ...ways), el('div', { class: 'col' }, ...words, practiceBtn)) : el('div', { class: 'col' }, ...words, ...ways, practiceBtn));
+  ui.append(title('WHOSE 911?', big, { weight: 1.35, maxW: avail() }), gapForBelt(), side ? el('div', { class: 'two' }, el('div', { class: 'col' }, ...ways), el('div', { class: 'col' }, ...words, practiceBtn)) : el('div', { class: 'col' }, ...words, ...ways, practiceBtn));
   if (!invited) ui.querySelector('.b.go').style.width = '100%';
 }
-const people = () => snap.players.map(p => el('div', { class: 'who' }, el('i', { style: `background:${INKS[p.ink]}` }), label(p.name + (p.id === snap.you ? ' - YOU' : '') + (p.on ? '' : ' - LOST SIGNAL') + (p.prac ? ' - PRACTICING' : ''), 18, C.ink, { weight: 1.2 })));
+// Somebody who was not here at the last look walks in from the side.
+const people = () => snap.players.map(p => el('div', { class: 'who' + (known.has(p.id) ? '' : (known.add(p.id), ' new')) }, el('i', { style: `background:${INKS[p.ink]}` }), label(p.name + (p.id === snap.you ? ' - YOU' : '') + (p.on ? '' : ' - LOST SIGNAL') + (p.prac ? ' - PRACTICING' : ''), 18, C.ink, { weight: 1.2 })));
 const LINK = APP ? 'SEND THE LINK' : 'COPY THE LINK';
 async function share() {
   const url = `${APP ? SITE : location.origin + location.pathname + location.search}#${room.code}`; try { if (APP?.Share) return await APP.Share.share({ title: 'Whose 911?', text: `Room ${room.code}`, url }); if (navigator.share && matchMedia('(pointer:coarse)').matches) return await navigator.share({ title: 'Whose 911?', text: `Room ${room.code}`, url }); await navigator.clipboard.writeText(url); flash('LINK COPIED'); } catch (e) { if (e?.name !== 'AbortError' && !/cancel/i.test(e?.message)) prompt('Send this to your friends', url); }
@@ -79,7 +86,7 @@ async function share() {
 function flash(t) { const b = ui.querySelector('#share'); if (!b) return; b.replaceChildren(label(t, 19, C.ink, { weight: 1.3 })); setTimeout(() => { if (b.isConnected) b.replaceChildren(label(LINK, 19, C.ink, { weight: 1.3 })); }, 1600); }
 function lobby() {
   const s = btn(LINK, share, 'grow'); s.id = 'share'; const n = snap.players.length;
-  ui.append(label(`ROOM ${room.code}`, Math.min(80, (avail() - 4) / 7.4, innerHeight * .13), C.ink, { weight: 1.35 }), gapForBelt(), el('div', { class: 'two' },
+  ui.append(title(`ROOM ${room.code}`, Math.min(80, (avail() - 4) / 7.6, innerHeight * .13), { weight: 1.35, maxW: avail() }), gapForBelt(), el('div', { class: 'two' },
     el('div', { class: 'col' }, ...people(), hosting ? label(`This room runs on your device. Keep ${APP ? 'the app' : 'this page'} open until you are all done.`, 13.5, C.ink, { maxW: inner(), weight: 1.1 }) : null, el('div', { class: 'row' }, s, startBtn(n > 1 ? 'START THE NIGHT' : 'START ALONE')), el('div', { class: 'row' }, btn(firstTime() ? 'FIRST TIME? PRACTICE' : 'PRACTICE', practice, 'grow', 15), btn('LEAVE', leave, '', 14))),
     el('div', { class: 'col' }, ...rulesUI())));
 }
@@ -121,8 +128,8 @@ function verdict() {
     rows: sides.map(s => el('div', { class: 'who' }, el('i', { style: `background:${s.fill}` }), label(`${s.name}: ${s.pts} POINTS${s.wins ? `, ${s.wins} ROUND${s.wins > 1 ? 'S' : ''} WON` : ''}`, 19, C.ink, { maxW: inner() - 30, weight: 1.25 }))) };
 }
 function report() {
-  const v = verdict(), big = Math.min(72, (avail() - 4) / Math.max(8.2, v.title.length * .68)), boss = snap.players[0].id === snap.you;
-  ui.append(el('div', { class: 'col wide' }, label(v.title, big, C.ink, { weight: 1.35 }), label(v.line, 17, C.ink, { maxW: avail() - 4, weight: 1.15 }), ...v.rows,
+  const v = verdict(), big = Math.min(72, (avail() - 4) / Math.max(8.2, v.title.length * .72)), boss = snap.players[0].id === snap.you;
+  ui.append(el('div', { class: 'col wide' }, v.title.length < 19 ? title(v.title, big, { weight: 1.35, maxW: avail() }) : label(v.title, big, C.ink, { weight: 1.35 }), label(v.line, 17, C.ink, { maxW: avail() - 4, weight: 1.15 }), ...v.rows,
     ...catalogue(), el('div', { class: 'row' }, startBtn(v.again, 22), snap.rules && boss ? btn('CHANGE THE RULES', () => send({ a: 'lobby' }), '', 14) : null, btn('LEAVE', leave, '', 14)),
     el('div', { class: 'two' }, el('div', { class: 'col' }, ...snap.players.map(p => el('div', { class: 'who' }, el('i', { style: `background:${INKS[p.ink]}` }), label(`${p.name} ${deedOf(p.id)}`, 14.5, C.ink, { maxW: inner() - 30, weight: 1.1 })))), el('div', { class: 'log' }, ...snap.log.map(l => el('p', { class: l.good ? 'good' : '' }, l.text))))));
 }
@@ -149,6 +156,7 @@ function connect(j) {
 function effects(fx, old, snap) {
   const me = snap.you;
   for (const f of fx) {
+    view.event(f);
     const mine = f.o === me || f.to === me || f.o == null; if (f.k === 'poke' && f.to !== me) { if (f.from === me) snd.play('clink', .6); continue; } if (f.k === 'nope' && !mine) continue;
     snd.play(f.k, mine ? 1 : .22);
     if (f.k === 'poke') { view.shake = .4; buzz(80); const p = snap.players.find(p => p.id === f.from); lastRadio = { text: `${p?.name || 'SOMEONE'} RINGS YOUR BELL!`, good: true, at: performance.now() / 1000 }; }
@@ -157,23 +165,23 @@ function effects(fx, old, snap) {
     if (f.k === 'ash') view.shake = .45; if (f.k === 'thunk' && mine) { view.shake = Math.max(view.shake, .09); buzz(12); }
   }
   snap.radio = lastRadio; const ph = snap.phase === 'night', meP = snap.players.find(p => p.id === me); snd.ring(ph && !!meP?.ring); if (ph && meP?.ring && !old?.players?.find(p => p.id === me)?.ring) buzz([60, 60, 60]);
-  const a = snap.call?.lines.length || 0, b = old?.call?.lines.length || 0; if (a > b) snd.mumble(snap.call.lines[a - 1]); if (ph && old?.phase !== 'night') { lastRadio = snap.radio = null; view.seen.clear(); keepAwake(); }
+  const a = snap.call?.lines.length || 0, b = old?.call?.lines.length || 0; if (a > b) snd.mumble(snap.call.lines[a - 1]); if (ph && old?.phase !== 'night') { lastRadio = snap.radio = null; view.reset(); keepAwake(); }
 }
 const buzz = p => { if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(p); };
 let lock = null; async function keepAwake() { try { lock = await navigator.wakeLock?.request('screen'); } catch { } }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (hosting || now()?.phase === 'night')) keepAwake(); });
 
 // ---- hands ----
-let handAt = 0; const night = () => now()?.phase === 'night';
+let handAt = 0, lastNight = null; const night = () => now()?.phase === 'night';
 const point = e => ({ x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse' });
-cv.addEventListener('pointerdown', e => { if (!night() || down) return; snd.wake(); e.preventDefault(); pointer = point(e); try { cv.setPointerCapture(e.pointerId); } catch { } const h = view.at(pointer.x, pointer.y); down = { id: e.pointerId, x: pointer.x, y: pointer.y, h, drag: false }; if (h?.pull) send({ a: 'pull', on: true }); });
+cv.addEventListener('pointerdown', e => { if (!night() || down) return; snd.wake(); e.preventDefault(); pointer = point(e); try { cv.setPointerCapture(e.pointerId); } catch { } const h = view.at(pointer.x, pointer.y); down = { id: e.pointerId, x: pointer.x, y: pointer.y, h, drag: false }; view.down = { x: pointer.x, y: pointer.y }; if (h?.pull) send({ a: 'pull', on: true }); });
 cv.addEventListener('pointermove', e => {
   if (!night()) return; if (down && e.pointerId !== down.id) return; pointer = point(e); const t = performance.now(); if (t - handAt > 120) { handAt = t; send({ a: 'hand', x: +(pointer.x / innerWidth).toFixed(2), y: +(pointer.y / innerHeight).toFixed(2) }); }
-  if (down && !down.drag && down.h?.item && down.h.kind !== 'raccoon' && Math.hypot(pointer.x - down.x, pointer.y - down.y) > 9) { down.drag = true; send({ a: 'grab', id: down.h.item }); }
+  if (down && !down.drag && down.h?.item && down.h.kind !== 'raccoon' && Math.hypot(pointer.x - down.x, pointer.y - down.y) > 9) { down.drag = true; view.down = null; send({ a: 'grab', id: down.h.item }); }
   if (down?.drag) aim();
 });
 function release(e, cancel) {
-  if (!down || e.pointerId !== down.id) return; const d = down; down = null; if (!night()) return; pointer = point(e);
+  if (!down || e.pointerId !== down.id) return; const d = down; down = null; view.down = null; if (!night()) return; pointer = point(e);
   view.aim = null; if (d.h?.pull) return send({ a: 'pull', on: false });
   if (d.drag) { view.dropAt = { x: pointer.x, y: pointer.y }; return send({ a: 'drop', to: cancel ? { t: 'belt', x: .5 } : target(pointer.x, pointer.y, d.h.item).to }); }
   if (cancel) return; const h = d.h; if (!h || !inBox(view.at(pointer.x, pointer.y) === h ? h : { x: d.x - 25, y: d.y - 25, w: 50, h: 50 }, pointer.x, pointer.y)) return;
@@ -215,11 +223,11 @@ APP?.App?.addListener('backButton', () => {
 // Closing this tab would close the room for everyone in it.
 addEventListener('beforeunload', e => { if (hosting?.friends()) e.preventDefault(); });
 let last = performance.now() / 1000;
-function frame() { const t = performance.now() / 1000, dt = Math.min(.1, t - last); last = t; if (prac) stepPractice(dt); if (night()) view.night(now(), t, dt, pointer); else { prepare(t); view.idle(t, dt, snap?.phase === 'report' ? innerHeight + 50 : idleY?.()); } requestAnimationFrame(frame); }
+function frame() { const t = performance.now() / 1000, dt = Math.min(.1, t - last); last = t; if (prac) stepPractice(dt); if (held) view.night(held, t, dt, pointer); else if (night() && !curtain) view.night(lastNight = now(), t, dt, pointer); else { prepare(t); view.idle(t, dt, snap?.phase === 'report' ? innerHeight + 50 : idleY?.()); } requestAnimationFrame(frame); }
 const DRILL = [{ name: 'A', ink: 0, tools: ['map', 'keys'] }, { name: 'B', ink: 1, tools: ['book'] }];
 function prepare(t) {
-  if (snap && snap.phase !== 'lobby') return; const who = snap ? snap.players : DRILL, key = who.map(p => p.tools).join() + innerWidth + 'x' + innerHeight; if (key !== warmFor) { warmFor = key; warming = view.warm(who); }
-  const s = warming?.next().value; if (s) { view.night({ ...s, at: t }, t, 0, null); view.pos.clear(); view.seen.clear(); } else warming = null;
+  if (curtain || snap && snap.phase !== 'lobby') return; const who = snap ? snap.players : DRILL, key = who.map(p => p.tools).join() + innerWidth + 'x' + innerHeight; if (key !== warmFor) { warmFor = key; warming = view.warm(who); }
+  const s = warming?.next().value; if (s) { view.night({ ...s, at: t }, t, 0, null); view.reset(); } else warming = null;
 }
 addEventListener('resize', resize); resize(); recheck(); setInterval(recheck, 400);
 try { const r = JSON.parse(save.get('nd-room')); if (r?.token && (!location.hash || location.hash.slice(1) === r.code)) { room = r; show(); connect(r); } } catch { }

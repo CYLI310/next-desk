@@ -406,7 +406,7 @@ export class Game {
     const noun = trouble(card.truth.trouble).lines[card.truth.line][1];
     const missing = okPlace ? need.filter(s => !svcs.includes(s)) : need;
     const extra = svcs.filter(s => !need.includes(s));
-    this.deed(o, 'sent'); this.emit('chute', { o, id: card.id });
+    this.deed(o, 'sent'); this.emit('chute', { o, id: card.id, svcs });
     for (const id of card.keys) {
       const k = this.item(id); k.loc = { t: 'out' };
       this.later(11 + this.rand() * 6 + (this.deal('spare') ? 7 : 0), () => { this.toBelt(k, this.rand() * this.n); this.emit('clink'); });
@@ -415,10 +415,10 @@ export class Game {
     this.later(2.5, () => {
       if (greg) { this.items = this.items.filter(i => i !== card); this.radio(`${SERVICE_NAME[svcs[0]]} found Greg. Greg gave them soup.`, false); return this.emit('bounce'); }
       if (okPlace && !missing.length) {
-        this.helped++; this.award(o, 100 + Math.round(Math.max(0, card.left)) - extra.length * 30);
+        const pts = 100 + Math.round(Math.max(0, card.left)) - extra.length * 30; this.helped++; this.award(o, pts);
         this.items = this.items.filter(i => i !== card);
         this.radio(extra.length ? WRONG[extra[0]](noun) + ' It still worked.' : `${cap(noun)}: sorted.`, true);
-        return this.emit('solved', { o });
+        return this.emit('solved', { o, pts });
       }
       card.tries++; card.left = Math.max(8, card.left - 10);
       if (!okPlace) {

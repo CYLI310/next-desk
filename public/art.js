@@ -39,6 +39,20 @@ export const ART = {
   flame(t) { t.f('M47 1C50 22 73 30 79 50C83 43 83 38 81 32C95 48 98 64 91 79C84 93 68 99 50 99C29 99 12 91 8 74C4 58 12 46 22 33C22 41 24 46 28 49C29 30 45 22 47 1Z'); },
   check(t) { t.l('M14 54L40 82L88 16', 17); },
 };
+// The phone in two pieces, so the handset can jump off its cradle.
+ART.cradle = t => { t.f('M12 92L21 56C32 47 68 47 79 56L89 92Z'); t.ce(50, 71, 16, 13); t.e(50, 71, 7, 6); t.cl('M22 84L26 84M74 84L78 84', 5); };
+ART.handset = t => { t.f('M4 44C2 14 98 13 96 44L95 55L71 54L71 43C60 37 41 37 30 43L29 55L5 54Z'); };
+ART.wheel = t => { t.e(50, 50, 47, 46); t.ce(50, 50, 15, 15); t.cl('M50 12L50 24M50 76L50 88M12 50L24 50M76 50L88 50', 7); };
+// A truck seen from the side, 1.7 times as wide as it is tall, its sign carved out of the box.
+const ROOF = { police: t => t.f('M117 25L136 24L136 32L117 33Z'), fire: t => { t.f('M117 25L136 24L136 32L117 33Z'); t.l('M6 8L100 5M22 3L22 13M44 3L44 12M66 2L66 12M86 1L86 11', 4); }, medic: t => t.f('M117 25L136 24L136 32L117 33Z'), tow: t => t.l('M58 18L13 5L12 22C12 29 22 29 22 23', 7), critter: t => { t.e(36, 13, 10, 11, -.2); t.e(72, 12, 10, 11, .2); } };
+export function truck(ctx, svc, x, y, h, spin = 0, bob = 0) {
+  const w = h * 1.7, s = stamp('truck' + svc, w, h, SVC_INK[svc], g => {
+    g.scale(h / 100, h / 100); const t = tool(g); t.f('M4 18L104 15L105 78L5 79Z'); t.f('M109 34L138 33L160 56L161 78L109 78Z'); t.c('M116 41L135 40L149 56L116 57Z'); ROOF[svc](t); t.ce(34, 82, 17, 17); t.ce(132, 82, 17, 17);
+    const ic = document.createElement('canvas'); ic.width = ic.height = 200; const ig = ic.getContext('2d'); ig.scale(2, 2); ART[svc](tool(ig)); g.save(); g.globalCompositeOperation = 'destination-out'; g.drawImage(ic, 44, 20, 44, 44); g.restore();
+  }, .6), k = h / 100;
+  ctx.save(); ctx.translate(x - w / 2, y - h / 2); ctx.save(); ctx.translate(0, bob); ctx.fillStyle = '#f1f6fb'; ctx.fillRect(7 * k, 20 * k, 95 * k, 48 * k); ctx.fillRect(112 * k, 38 * k, 34 * k, 26 * k); ctx.drawImage(s, 0, 0, w, h); ctx.restore();
+  for (const cx of [34, 132]) icon(ctx, 'wheel', cx * k, 83 * k, 28 * k, '#2a1030', spin); ctx.restore();
+}
 export function sprite(name, size, color) { return stamp(name, size, size, color, g => { g.scale(size / 100, size / 100); ART[name](tool(g)); }); }
 export function icon(ctx, name, cx, cy, size, color, rot = 0) {
   const s = sprite(name, size, color);

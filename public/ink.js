@@ -131,4 +131,11 @@ export function label(s, size, color = C.ink, { maxW = 1e9, weight, align = 'lef
   f.lines.forEach((l, i) => text(g, l, align === 'center' ? w / 2 : f.size * .3, f.size * .3 + i * lh, f.size, color, { weight, align }));
   c.style.width = w + 'px'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', s); return c;
 }
+// Big words on menus, stamped one letter at a time. The delays only matter while the menu is arriving.
+export function title(s, size, o = {}) {
+  if (o.maxW) size = Math.min(size, o.maxW / (measure(s, 1) + .4));
+  const box = document.createElement('div'); box.className = 'title'; box.setAttribute('role', 'img'); box.setAttribute('aria-label', s); box.style.cssText = `height:${size * 1.5}px;padding:${size * .24}px 0 0 ${size * .12}px`; let i = 0;
+  for (const word of up(s).split(' ')) { const w = document.createElement('span'); w.style.marginRight = (G[' '][0] + GAP) * size / 6 + 'px'; for (const ch of word) { const t = textSprite(ch, size, C.ink, o.weight), c = canvas(t.c.width, t.c.height); c.getContext('2d').drawImage(t.c, 0, 0); c.style.cssText = `width:${t.w}px;margin:${-t.pad}px ${GAP * size / 6 - t.pad}px 0 ${-t.pad}px;--i:${i++}`; w.append(c); } box.append(w); }
+  return box;
+}
 export { hash };

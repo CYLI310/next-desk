@@ -62,6 +62,8 @@ Keyboard: `1`-`4` pick a line, `Space` answers, `Enter` passes the card on, `S` 
 
 ## Code
 
+Movement is drawn from what changed between two snapshots, so it never delays the rules or a tap. Devices set to reduce motion get a calm version.
+
 | | |
 |---|---|
 | `shared/content.js` | Callers, places, problems, trucks. Add lines here. |

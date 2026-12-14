@@ -1,12 +1,14 @@
 // Draws one player's stretch of the machine and reports what can be pressed.
 import { C, SVC_INK, DPR, text, block, measure, fit, wordStamp, canvas, hash, stamp } from './ink.js';
-import { icon, keyArt, slab, sprite } from './art.js';
+import { icon, keyArt, slab, sprite, truck } from './art.js';
 import { PLACES, TROUBLES, SERVICES, SERVICE_NAME, NOTES, INKS, MAX_BURNED, CREWS, KEYS, ALL_KEYS } from './shared/content.js';
 
 const mod = (a, n) => ((a % n) + n) % n;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const inBox = (b, x, y, m = 0) => b && x >= b.x - m && x <= b.x + b.w + m && y >= b.y - m && y <= b.y + b.h + m;
-const CARD = 1.42;
+const CARD = 1.42, lerp = (a, b, t) => a + (b - a) * t;
+const out = t => 1 - (1 - t) ** 3, over = t => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2; // over: arrives, goes a little past, settles
+export const calm = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 // coach: room for Dot's instructions during the practice shift.
 export function layout(W, H, safe, coach) {
@@ -37,8 +39,10 @@ export function layout(W, H, safe, coach) {
 }
 
 export class View {
-  constructor(cv) { this.cv = cv; this.ctx = cv.getContext('2d'); this.hits = []; this.pos = new Map(); this.seen = new Map(); this.tab = null; this.light = null; this.roll = 0; this.shake = 0; this.aim = null; this.nudge = -9; this.tabKey = ''; this.dropAt = null; }
-  resize(W, H, safe) { this.safe = safe; this.W = W; this.H = H; this.cv.width = W * DPR; this.cv.height = H * DPR; this.cv.style.width = W + 'px'; this.cv.style.height = H + 'px'; this.L = layout(W, H, safe, this.coached); this.bg = null; this.dark = null; }
+  constructor(cv) { this.cv = cv; this.ctx = cv.getContext('2d'); this.hits = []; this.pos = new Map(); this.seen = new Map(); this.tab = null; this.light = null; this.roll = 0; this.shake = 0; this.aim = null; this.nudge = -9; this.tabKey = ''; this.dropAt = null; this.down = null; this.reset(); }
+  // Everything that is only remembered for the sake of movement.
+  reset() { this.seen.clear(); this.pos.clear(); this.spots = new Map(); this.was = new Map(); this.acts = []; this.queue = []; this.frames = 0; this.toolKey = ''; this.toolAt = this.tabAt = this.callAt = this.lostAt = this.knockAt = this.darkAt = -9; this.lost = null; this.tabWas = null; }
+  resize(W, H, safe) { this.safe = safe; this.W = W; this.H = H; this.cv.width = W * DPR; this.cv.height = H * DPR; this.cv.style.width = W + 'px'; this.cv.style.height = H + 'px'; this.L = layout(W, H, safe, this.coached); this.bg = null; this.dark = null; this.spots.clear(); }
   hit(box, o) { this.hits.push({ ...box, ...o }); }
   at(x, y) { for (let i = this.hits.length - 1; i >= 0; i--) if (inBox(this.hits[i], x, y, this.hits[i].m || 0)) return this.hits[i]; return null; }
   me(s) { return s.players.find(p => p.id === s.you); }
@@ -110,9 +114,9 @@ export class View {
     const r = th * (low ? 2.6 : 1.7) * (1 + .25 * Math.sin(now * 23)); g.fillStyle = low ? SVC_INK.fire : C.ground; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283 + now * 5, q = i % 2 ? r * .45 : r; g.lineTo(e + Math.cos(a) * q, y + Math.sin(a) * q); } g.fill();
   }
   flames(x, y, w, h, f, now, id) {
-    const g = this.ctx, n = Math.max(3, Math.round(w / 34));
+    const g = this.ctx, n = Math.max(3, Math.round(w / 34)), lit = id && !this.calm ? Math.max(.05, over(clamp(this.fresh('lit' + id, now) / .35, 0, 1))) : 1;
     for (let i = 0; i < n; i++) {
-      const s = h * (.55 + f * .45) * (.75 + .3 * Math.sin(now * 11 + i * 2.1)), cx = x + (i + .5) * w / n, flip = Math.sin(now * 8 + i * 3) > 0 ? 1 : -1;
+      const s = h * lit * (.55 + f * .45) * (.75 + .3 * Math.sin(now * 11 + i * 2.1)), cx = x + (i + .5) * w / n, flip = Math.sin(now * 8 + i * 3) > 0 ? 1 : -1;
       for (const [k, col, q] of [[1, '#d01f2b', 64], [.56, '#ffd24a', 40]]) { g.save(); g.translate(cx, y + h * .98 - s * k / 2); g.scale(flip * s * k / q, s * k / q); g.drawImage(sprite('flame', q, col), -q / 2, -q / 2, q, q); g.restore(); }
     }
   }
@@ -141,16 +145,84 @@ export class View {
     if (it.k === 'mug') { this.plate(x, y, h * .46); icon(this.ctx, 'mug', x, y, h * .82, '#5a2c14'); return h * .85; }
     if (it.k === 'raccoon') {
       const g = this.ctx, b = Math.abs(Math.sin(now * 9)) * h * .09, s = h * (1.12 + it.ate * .12); g.fillStyle = C.lamp; g.beginPath(); g.ellipse(x, y - b, s * .45, s * .46, 0, 0, 7); g.fill();
-      icon(g, 'raccoon', x, y - b, s, C.ink, Math.sin(now * 13) * (.05 + it.hits * .06)); if (!it.staff || it.ate) text(g, String(5 - it.hits), x + s * .42, y - s * .55, h * .28, '#fff', { weight: 1.5 });
+      const sl = now - (this.seen.get('hit' + it.id) ?? -9), sq = sl < .22 && !this.calm ? Math.sin(sl / .22 * Math.PI) : 0; if (sq) { g.strokeStyle = '#ffd24a'; g.lineWidth = h * .07; g.lineCap = 'round'; g.beginPath(); for (let i = 0; i < 7; i++) { const a = i / 7 * 6.28 + it.hits; g.moveTo(x + Math.cos(a) * s * .6, y - b + Math.sin(a) * s * .6); g.lineTo(x + Math.cos(a) * s * (.62 + sq * .25), y - b + Math.sin(a) * s * (.62 + sq * .25)); } g.stroke(); } g.save(); g.translate(x, y - b); g.scale(1 + sq * .28, 1 - sq * .34); icon(g, 'raccoon', 0, 0, s, C.ink, Math.sin(now * 13) * (.05 + it.hits * .06)); g.restore(); if (!it.staff || it.ate) text(g, String(5 - it.hits), x + s * .42, y - s * .55, h * .28, '#fff', { weight: 1.5 });
       if (it.staff) { const q = wordStamp('STAFF', h * .17, SVC_INK.fire); g.save(); g.translate(x, y + h * .44); g.rotate(-.06); g.fillStyle = C.card; g.fillRect(-q.w / 2, -q.h / 2, q.w, q.h); g.drawImage(q.c, -q.w / 2, -q.h / 2, q.w, q.h); g.restore(); } return s;
     }
   }
   plate(x, y, r) { const g = this.ctx; g.fillStyle = C.card; g.beginPath(); g.ellipse(x, y, r, r * .97, 0, 0, 7); g.fill(); }
 
+  // ---- movement ----
+  // Nothing jumps. A thing that changes place travels there from wherever it was last drawn, in a low arc.
+  glide(id, zone, x, y, h, now, born) {
+    let q = this.spots.get(id); if (!q) this.spots.set(id, q = { zone, t: -9, ...(born && { t: now + (born.wait || 0), from: born, len: born.len }) });
+    else if (q.zone !== zone) { q.from = { x: q.x, y: q.y, h: q.h }; q.zone = zone; q.t = now; q.len = .26; }
+    const a = this.calm ? 1 : clamp((now - q.t) / (q.len || .26), 0, 1); q.seen = this.frames;
+    if (a < 1 && q.from) { const e = q.from.drop ? (a < .62 ? (a / .62) ** 2 : 1 - Math.sin((a - .62) / .38 * Math.PI) * .13) : over(a); q.x = lerp(q.from.x, x, e); q.y = lerp(q.from.y, y, e) - (q.from.drop ? 0 : Math.sin(a * Math.PI) * 14 * this.L.u); q.h = lerp(q.from.h, h, Math.min(1, e)); }
+    else { q.x = x; q.y = y; q.h = h; } return q;
+  }
+  // What the rules say just happened. Timed from the next drawing.
+  event(f) { if (this.queue.length < 20) this.queue.push(f); }
+  act(k, now, o) { if (!this.calm && this.acts.length < 24) this.acts.push({ k, t: now, ...o }); }
+  // Compare with the last drawing: what burned, what was saved, who ran away.
+  notice(s, now) {
+    this.frames++; this.calm = calm(); const L = this.L, me = s.you, gone = new Set(this.was.keys());
+    for (const f of this.queue.splice(0)) {
+      if (f.k === 'chute') this.act(f.o === me ? 'drive' : 'pass', now, { o: f.o, svcs: f.svcs?.length ? f.svcs : ['police'] });
+      if (f.k === 'solved') this.act(f.o === me ? 'sorted' : 'tick', now, { o: f.o, pts: f.pts });
+      if (f.k === 'thunk' && f.o === me) this.knockAt = now;
+    }
+    for (const it of s.items) {
+      const w = this.was.get(it.id); gone.delete(it.id); if (!w) continue; const q = this.spots.get(it.id);
+      if (w.fire != null && it.fire == null) { this.seen.delete('lit' + it.id); if (q) this.act('douse', now, { x: q.x, y: q.y, h: q.h }); } if (it.hits > w.hits) this.seen.set('hit' + it.id, now);
+    }
+    for (const id of gone) { const w = this.was.get(id), q = this.spots.get(id); if (!q) continue; if (w.fire != null) this.act('ash', now, { x: q.x, y: q.y, h: q.h, to: s.burned - 1, id }); else if (w.k === 'raccoon') this.act('flee', now, { x: q.x, y: q.y, h: q.h }); }
+    this.was.clear(); for (const it of s.items) this.was.set(it.id, { k: it.k, fire: it.fire, hits: it.hits }); for (const [id, q] of this.spots) if (q.seen < this.frames - 1) this.spots.delete(id);
+    if (this.lost != null && s.burned > this.lost) this.lostAt = now; this.lost = s.burned; if (!s.call) this.callOn = false; else { if (!this.callOn) this.callIn = now; this.callOn = true; this.callAt = now; }
+    if (!s.dark) this.darkOn = false; else if (!this.darkOn) { this.darkOn = true; this.darkAt = now; }
+    this.acts = this.acts.filter(a => now - a.t < (a.k === 'drive' ? 3.2 : 1.1));
+  }
+  // Fast things are printed again and again with less ink each time.
+  trail(n, gap, at, draw) { const g = this.ctx; for (let i = n; i >= 1; i--) { g.globalAlpha = .34 * (1 - i / (n + 1)); draw(at(i * gap), true); } g.globalAlpha = 1; draw(at(0)); }
+  road() { const L = this.L, h = 70 * L.u; return { h, y: L.pad.y + L.pad.h - h * .3, x: L.pad.x + L.pad.w * .34 }; }
+  // Backs up a hand's width, then goes.
+  along(a, i) { const q = this.road(), r = { x: q.x - i * q.h * 1.55, h: q.h }, t = a - .16 - i * .09; return t < 0 ? r.x : t < .2 ? r.x - Math.sin(t / .2 * Math.PI / 2) * r.h * .28 : r.x - r.h * .28 + ((t - .2) / .62) ** 2.4 * (this.W - r.x + r.h * 3); }
+  // Rubber left on the lot, under everything else.
+  marks(now) {
+    const g = this.ctx, r = this.road(); for (const a of this.acts) if (a.k === 'drive') { const t = now - a.t, x = Math.min(this.W + 20, this.along(t, 0) - r.h * .5), x0 = r.x - r.h * .6; if (x < x0 + 20) continue;
+      g.globalAlpha = .75 * clamp((3.1 - t) / 1.4, 0, 1); g.strokeStyle = C.ash; g.lineCap = 'butt'; for (const [dy, w, j] of [[.3, 7, 0], [.44, 6, 3]]) { g.lineWidth = w * this.L.u; g.setLineDash([11, 3, 17, 4]); g.lineDashOffset = j * 5; g.beginPath(); g.moveTo(x0, r.y + r.h * dy); g.lineTo(x, r.y + r.h * (dy - .02)); g.stroke(); } g.setLineDash([]); g.globalAlpha = 1; }
+  }
+  drawActs(s, now) {
+    const g = this.ctx, u = this.L.u, r = this.road(), rnd = (i, k) => hash(i * 37 + k * 101) - .5;
+    for (const a of this.acts) {
+      const t = now - a.t;
+      if (a.k === 'drive') a.svcs.forEach((v, i) => {
+        const at = d => this.along(t - d, i), x = at(0), grow = clamp((t - i * .12) / .16, 0, 1); if (!grow || x > this.W + r.h * 2) return; const fast = t - i * .09 > .42;
+        this.trail(fast ? 3 : 0, .055, at, q => truck(g, v, q, r.y, r.h * (grow < 1 ? .4 + over(grow) * .6 : 1), q / (r.h * .14), Math.sin(now * 38 + i) * 1.6));
+        if (t < .3 && !i) { const k = t / .3; g.save(); g.translate(x - r.h * .25, lerp(r.y - r.h * 1.15, r.y - r.h * .1, k * k)); g.rotate(k * .5); g.scale(1 - k * .75, 1 - k * .75); g.fillStyle = C.card; slab(g, -r.h * .7, -r.h * .5, r.h * 1.4, r.h, 5); g.fill(); g.strokeStyle = C.ink; g.lineWidth = 3; g.stroke(); g.restore(); }
+        if (fast) for (let j = 0; j < 4; j++) { const k = (now * 3 + j / 4) % 1; g.globalAlpha = (1 - k) * .8; g.fillStyle = C.lamp; g.beginPath(); g.arc(x - r.h * (.9 + k * .8), r.y + r.h * (.38 - k * .3 + rnd(j, 1) * .12), r.h * (.06 + k * .13), 0, 7); g.fill(); } g.globalAlpha = 1;
+      });
+      if (a.k === 'pass' || a.k === 'tick') { const p = this.plateOf(s, a.o), b = this.L.strip, w = b.w / s.players.length; if (t > 1) continue; g.save(); g.beginPath(); g.rect(p.x - w / 2 + 2, b.y, w - 4, b.h); g.clip();
+        if (a.k === 'pass') truck(g, a.svcs[0], p.x - w * .7 + w * 1.6 * t ** 1.5, p.y + b.h * .06, b.h * .62, t * 20); else { const k = t < .16 ? 2 - t / .16 : 1; icon(g, 'check', p.x, p.y, b.h * .72 * k, SVC_INK.medic); } g.restore(); }
+      if (a.k === 'sorted' && t < 1.05) { const P = this.L.pad, q = wordStamp('SORTED', 25 * u, SVC_INK.medic), k = t < .12 ? 2 - t / .12 : t > .85 ? 1 - (t - .85) * 4 : 1; g.save(); g.translate(P.x + P.w * .56, P.y + P.h * .3); g.rotate(-.1); g.scale(k, k); g.fillStyle = C.card; slab(g, -q.w / 2, -q.h / 2, q.w, q.h, 9); g.fill(); g.drawImage(q.c, -q.w / 2, -q.h / 2, q.w, q.h); if (a.pts) { const z = 19 * u, n = `+${Math.round(a.pts * out(clamp(t / .5, 0, 1)))}`, w = measure(n, z) + 16; g.fillStyle = C.ink; slab(g, q.w * .5 - w * .6, q.h * .3, w, z * 1.7, 4); g.fill(); text(g, n, q.w * .5 - w * .6 + 8, q.h * .3 + z * .36, z, '#9df0b4', { weight: 1.3 }); } g.restore(); }
+      if (a.k === 'ash') {
+        const w = a.h * CARD; const C7 = a.h > 90 ? 8 : 5, R5 = a.h > 90 ? 5 : 3; for (let i = 0; i < C7 * R5; i++) { const k = clamp((t - (i % C7) * .028 - rnd(i, 9) * .06) / .8, 0, 1), z = a.h / R5 * (1.12 + rnd(i, 4) * .5) * (1 - k); if (z < 1) continue; const x = a.x + ((i % C7) - (C7 - 1) / 2) / C7 * w + rnd(i, 2) * w * .5 * k + Math.sin(now * 5 + i) * 5 * k, y = a.y + ((i / C7 | 0) - (R5 - 1) / 2) / R5 * a.h - k * a.h * (.5 + rnd(i, 3) * .7) + k * k * a.h * .25; g.save(); g.translate(x, y); g.rotate(rnd(i, 5) * 8 * k); g.fillStyle = k < .07 ? C.card : k < .24 ? '#d01f2b' : i % 3 ? C.ink : C.ash; slab(g, -z / 2, -z / 2, z, z * .8, i, z * .16); g.fill(); g.restore(); }
+        const c = this.lamps?.[a.to], k = clamp(t / .62, 0, 1); if (c && k < 1) { const at = d => { const e = clamp(k - d, 0, 1) ** 1.6; return [lerp(a.x, c.x, e), lerp(a.y, c.y, e) - Math.sin(e * Math.PI) * 30 * u, lerp(Math.min(a.h * .8, 80 * u), c.q, e)]; }; this.trail(3, .05, at, ([x, y, z]) => icon(g, 'flame', x, y, z, '#ff5a3c')); }
+      }
+      if (a.k === 'douse') { const k = clamp(t / .55, 0, 1); for (let i = 0; i < 16; i++) { const v = -2.7 + i * .145 + rnd(i, 7) * .2, d = a.h * (.5 + rnd(i, 8) * .5) * out(k) * 1.5, z = Math.min(a.h * .09, 6 * u) * (1 - k) + .5; g.fillStyle = i % 3 ? '#5a2c14' : '#8a4a22'; g.beginPath(); g.ellipse(a.x + Math.cos(v) * d * 1.3, a.y + Math.sin(v) * d + k * k * a.h * .9, z, z * 1.5, v, 0, 7); g.fill(); }
+        g.strokeStyle = C.card; g.lineCap = 'round'; for (let i = 0; i < 4; i++) { const q = clamp((t - .1 - i * .07) / .8, 0, 1); if (!q || q === 1) continue; g.globalAlpha = 1 - q; g.lineWidth = Math.min(a.h * .07, 6 * u) * (1 - q * .6); const x = a.x + (i - 1.5) * a.h * .34, y = a.y - q * a.h * .8, z = a.h * .16; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + z, y - z, x, y - z * 2); g.quadraticCurveTo(x - z, y - z * 3, x, y - z * 4); g.stroke(); } g.globalAlpha = 1; }
+      if (a.k === 'flee' && t < .8) { const at = d => { const k = clamp((t - d) / .75, 0, 1); return [a.x + (a.x > this.W / 2 ? 1 : -1) * k * this.W * .6, a.y - Math.sin(k * 2.6) * a.h * 1.9 + k * k * a.h * .7, k * 9]; }; this.trail(3, .05, at, ([x, y, q], ghost) => { g.fillStyle = C.lamp; g.beginPath(); g.ellipse(x, y, a.h * .5, a.h * .5, 0, 0, 7); g.fill(); if (!ghost) icon(g, 'raccoon', x, y, a.h, C.ink, q); }); }
+    }
+  }
+  // The rubber stamp itself: down, bite, and away again.
+  rubber(key, now, x, y, z, col) {
+    const a = this.fresh('rub' + key, now); if (a > .34 || this.calm) return; const g = this.ctx, up = a < .07 ? 1 - a / .07 : a < .13 ? 0 : out((a - .13) / .21), w = z * 1.16;
+    g.save(); g.translate(x + up * z * .5, y - up * z * 1.5); g.rotate(up * .3); g.globalAlpha = a < .16 ? 1 : 1 - (a - .16) / .18; g.fillStyle = col; slab(g, -w / 2, z * .2, w, z * .24, 3, 1.5); g.fill(); g.fillStyle = '#8a4a22'; slab(g, -w * .46, -z * .06, w * .92, z * .28, 4, 1.5); g.fill(); slab(g, -z * .11, -z * .6, z * .22, z * .56, 6, 1.5); g.fill(); g.beginPath(); g.ellipse(0, -z * .72, z * .25, z * .21, 0, 0, 7); g.fill(); g.restore();
+  }
+
   // ---- whole screen ----
   night(s, now, dt, pointer) {
-    if (!!s.coach !== !!this.coached) { this.coached = !!s.coach; this.L = layout(this.W, this.H, this.safe, this.coached); this.pos.clear(); }
-    const g = this.ctx, L = this.L, u = L.u; this.snap = s; this.hits = []; this.clear(); g.save();
+    if (!!s.coach !== !!this.coached) { this.coached = !!s.coach; this.L = layout(this.W, this.H, this.safe, this.coached); this.pos.clear(); this.spots.clear(); }
+    const g = this.ctx, L = this.L, u = L.u; this.snap = s; this.notice(s, now); this.hits = []; this.clear(); this.marks(now); g.save(); if (this.calm) this.shake = 0;
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt); g.translate((hash(now * 60 | 0) - .5) * this.shake * 13, (hash((now * 60 | 0) + 5) - .5) * this.shake * 10); }
     const me = this.me(s), seat = this.seat(s), n = s.players.length;
     const tools = me.tools.map(t => t.replace(/\d/, '')); if (!tools.includes(this.tab)) this.tab = tools[0]; this.turnPage(s, tools);
@@ -175,8 +247,10 @@ export class View {
       const v = it.k === 'raccoon' ? -s.v * .5 : s.v, target = mod(it.l.p + v * Math.min(.5, now - s.at), n);
       let p = this.pos.get(it.id); const d = p == null ? 9 : mod(target - p + n / 2, n) - n / 2; p = Math.abs(d) > .25 ? target : mod(p + v * dt + (d - v * dt) * .2, n); this.pos.set(it.id, p);
       const f = mod(p - seat + .5, n) - .5, lane = (hash(+it.id.slice(1) * 5 + it.k.length) - .5) * b.h * .16;
-      for (const q of n === 1 ? [f, f + 1, f - 1] : [f]) if (q > -.3 && q < 1.3) {
-        const x = q * L.W, w = this.thing(it, x, by + lane, ih, now, this.glows(it));
+      const all = n === 1 ? [f, f + 1, f - 1] : [f], main = all.reduce((a, q) => Math.abs(q - .5) < Math.abs(a - .5) ? q : a);
+      for (const q of all) if (q > -.3 && q < 1.3) {
+        // Things that turn up in the middle of the belt were dropped there from above.
+        const x = q * L.W, at = q === main ? this.glide(it.id, 'belt', x, by + lane, ih, now, q > .04 && q < .96 && { x, y: -ih, h: ih * 1.25, drop: true, len: .5, wait: this.frames < 3 ? .25 + hash(+it.id.slice(1) * 7 + 3) * .5 : 0 }) : { x, y: by + lane, h: ih }, w = this.thing(it, at.x, at.y, at.h, now, this.glows(it));
         this.hit({ x: x - w / 2, y: by - b.h / 2, w, h: b.h }, { item: it.id, kind: it.k, zone: 'belt', m: 8 });
       }
     }
@@ -185,18 +259,22 @@ export class View {
     if (s.banner && s.jam == null) this.bannerArt(s, now);
     if (s.coach && !held.length) this.point(s, now);
     for (const it of air) this.flying(s, it, ih, now);
+    this.drawActs(s, now);
     g.restore();
     if (s.dark) this.blackout(s, now, pointer);
     if (held.length && pointer) this.aimArt(s, held[0], ih, now, pointer);
-    for (const it of held) if (pointer) { const h = it.k === 'card' ? ih * 1.15 : ih * 1.2; this.thing(it, pointer.x, pointer.y - (pointer.touch ? h * .35 : 0), h, now); }
+    for (const it of held) if (pointer) { const h = it.k === 'card' ? ih * 1.15 : ih * 1.2, x = pointer.x, y = pointer.y - (pointer.touch ? h * .35 : 0), was = this.spots.get(it.id), vx = was?.zone === 'hand' && dt ? clamp((x - was.x) / dt / 2600, -.5, .5) : 0; this.spots.set(it.id, { zone: 'hand', x, y, h, t: -9, seen: this.frames, lean: lerp(was?.lean || 0, vx, .25) });
+      g.save(); g.translate(x, y); g.rotate(this.calm ? 0 : this.spots.get(it.id).lean); this.thing(it, 0, 0, h, now); g.restore(); }
     this.aimTag();
   }
 
   // Thrown things tumble between a name at the top and a desk. Third parties only see the belt.
   flying(s, it, h, now) {
-    const a = clamp(this.fresh('air' + it.l.id, now) / .8, 0, 1), g = this.ctx, P = this.L.pad, desk = { x: P.x + P.w / 2, y: P.y + P.h / 2 }; let A, B, k;
-    if (it.l.to === s.you) { A = this.plateOf(s, it.l.o); B = desk; k = .35 + a * .85; } else if (it.l.o === s.you) { A = this.dropAt || desk; B = this.plateOf(s, it.l.to); k = 1.1 - a * .85; } else return;
-    g.save(); g.translate(A.x + (B.x - A.x) * a, A.y + (B.y - A.y) * a - Math.sin(a * Math.PI) * this.H * .07); g.rotate((1 - a) * (it.l.to === s.you ? -7 : 7)); g.scale(k, k); this.thing(it, 0, 0, h, now); g.restore();
+    const a0 = clamp(this.fresh('air' + it.l.id, now) / .8, 0, 1), g = this.ctx, P = this.L.pad, desk = { x: P.x + P.w / 2, y: P.y + P.h / 2 }; let A, B, size;
+    if (it.l.to === s.you) { A = this.plateOf(s, it.l.o); B = desk; size = a => .35 + a * .85; } else if (it.l.o === s.you) { A = this.dropAt || desk; B = this.plateOf(s, it.l.to); size = a => 1.1 - a * .85; } else return;
+    const at = d => Math.max(0, a0 - d), X = a => A.x + (B.x - A.x) * a, Y = a => A.y + (B.y - A.y) * a - Math.sin(a * Math.PI) * this.H * .09;
+    this.trail(this.calm ? 0 : 3, .07, at, (a, ghost) => { const k = size(a); g.save(); g.translate(X(a), Y(a)); g.rotate((1 - a) * (it.l.to === s.you ? -7 : 7)); g.scale(k, k); if (!ghost) this.thing(it, 0, 0, h, now); else { g.fillStyle = it.k === 'key' ? SVC_INK[it.svc] : C.card; const w = it.k === 'card' ? h * CARD : h * .6; slab(g, -w / 2, -h / 2, w, h, 5); g.fill(); } g.restore(); });
+    this.spots.set(it.id, { zone: 'air', x: X(a0), y: Y(a0), h: h * size(a0), t: -9, seen: this.frames });
   }
   // While something is in the hand: where it would go, and what that would do.
   aimArt(s, it, h, now, p) {
@@ -243,7 +321,7 @@ export class View {
     const g = this.ctx, L = this.L, b = L.radio; g.fillStyle = '#42204b'; g.fillRect(b.x - (L.tall ? L.x : 0), L.tall ? b.y : 0, b.w + L.x * 2, L.tall ? b.h : b.y + b.h);
     const m = s.left == null ? s.t || 0 : Math.max(0, Math.ceil(s.left)), vs = this.versus(s), tm = `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, z = b.h * .42; text(g, tm, b.x + 10, b.y + (b.h - z) / 2, z, C.lamp, { weight: 1.2 });
     const bx = b.x + b.w - 10, most = s.rules?.lives || MAX_BURNED, q = b.h * .46 * Math.min(1, 5.4 / most); let used = q * .92 * most;
-    if (vs) used = this.standing(s, vs, bx, b); else for (let i = 0; i < most; i++) icon(g, 'flame', bx - (most - i - .5) * q * .92, b.y + b.h / 2, q, i < s.burned ? '#ff5a3c' : '#7a4a80');
+    this.lamps = null; if (vs) used = this.standing(s, vs, bx, b); else { this.lamps = []; const a = now - this.lostAt - .55; for (let i = 0; i < most; i++) { const x = bx - (most - i - .5) * q * .92, y = b.y + b.h / 2, last = i === s.burned - 1, wait = last && a < 0 && !this.calm, pop = last && a >= 0 && a < .4 ? 1 + Math.sin(a / .4 * Math.PI) * .9 : 1; this.lamps[i] = { x, y, q }; icon(g, 'flame', x, y, q * pop, i < s.burned && !wait ? '#ff5a3c' : '#7a4a80'); } }
     const r = s.radio, x = b.x + 18 + measure('0:00', z) + 4, w = b.w - (x - b.x) - used - 20;
     if (r && now - r.at < 7) block(g, r.text, x, b.y + 3, Math.min(13, b.h * .36), w, b.h - 6, r.good ? '#9df0b4' : '#ffb39c', { middle: true, min: 6, weight: 1.05 });
     else text(g, s.left == null ? '' : `${vs ? 'ROUND' : 'NIGHT'} ${s.night}`, x, b.y + b.h * .34, b.h * .3, '#c79ad0');
@@ -278,7 +356,7 @@ export class View {
 
   bays(box, n) { const g = this.ctx, w = box.w / n; g.strokeStyle = C.card; g.lineWidth = 4; g.lineCap = 'butt'; g.beginPath(); for (let i = 0; i <= n; i++) { const x = box.x + i * w; g.moveTo(x + (i % 2 ? 1 : -1), box.y); g.lineTo(x, box.y + box.h); } g.moveTo(box.x - 2, box.y + box.h); g.lineTo(box.x + box.w + 2, box.y + box.h + 1); g.stroke(); return Array.from({ length: n }, (_, i) => ({ x: box.x + i * w, y: box.y, w, h: box.h })); }
   button(box, str, o = {}) {
-    const g = this.ctx; g.fillStyle = C.ink; slab(g, box.x, box.y + 4, box.w, box.h, str, 1.6); g.fill(); g.fillStyle = o.off ? '#b98a5a' : o.fill || C.card; slab(g, box.x, box.y, box.w, box.h - 2, str, 1.6); g.fill();
+    const g = this.ctx, in_ = this.down && !o.off && inBox(box, this.down.x, this.down.y); g.fillStyle = C.ink; slab(g, box.x, box.y + 4, box.w, box.h, str, 1.6); g.fill(); g.fillStyle = o.off ? '#b98a5a' : o.fill || C.card; if (in_) box = { ...box, y: box.y + 4 }; slab(g, box.x, box.y, box.w, box.h - 2, str, 1.6); g.fill();
     const f = fit(str, o.size || box.h * .42, box.w - 14, box.h, 6); text(g, str, box.x + box.w / 2, box.y + (box.h - 2 - f.size) / 2, f.size, o.color || C.ink, { align: 'center', weight: 1.3 });
   }
 
@@ -287,17 +365,22 @@ export class View {
     // phone
     const p = L.phone, ps = Math.min(p.w * .86, p.h * .6), cx = p.x + p.w / 2 + 3, cy = p.y + p.h * .42, rg = me.ring;
     if (rg) { const k = now * 2 % 1; g.strokeStyle = SVC_INK.fire; g.lineWidth = 5 * (1 - k) + 1; g.beginPath(); g.arc(cx, cy, ps * (.5 + k * .35), 0, 7); g.stroke(); }
-    icon(g, 'phone', cx, cy - (rg ? Math.abs(Math.sin(now * 25)) * 5 : 0), ps, rg ? SVC_INK.fire : C.ink, rg ? Math.sin(now * 50) * .09 : 0);
+    // Rings in bursts, like a bell: the cradle shakes and the handset leaves it.
+    const burst = rg && now % 1.1 < .62, pc = rg ? SVC_INK.fire : C.ink, hop = burst ? Math.abs(Math.sin(now * 22)) * ps * .16 : 0; icon(g, 'cradle', cx + (burst ? Math.sin(now * 60) * 2 : 0), cy, ps, pc);
+    if (s.call) icon(g, 'handset', cx + ps * .3, cy - ps * .34, ps, pc, .5); else icon(g, 'handset', cx, cy - hop, ps, pc, burst ? Math.sin(now * 31) * .16 : 0);
     text(g, rg ? 'ANSWER!' : 'CALL BACK', cx, cy + ps * .58, clamp(p.w * .085, 8, 16), C.ink, { align: 'center', weight: 1.2 }); if (!rg) text(g, 'DROP A CARD', cx, cy + ps * .58 + clamp(p.w * .085, 8, 16) * 1.5, clamp(p.w * .062, 6, 11), C.ink, { align: 'center' });
     this.hit(p, { zone: 'phone' });
     // pad
     this.hit(L.pad, { zone: 'pad' });
-    if (card) this.bigCard(card, L.pad, s, now);
-    else { const n = now - this.nudge < .9 && Math.sin((now - this.nudge) * 20) > 0; if (n) { g.fillStyle = '#ffd24a'; slab(g, L.pad.x, L.pad.y, L.pad.w, L.pad.h, 4); g.fill(); } g.strokeStyle = C.ink; g.lineWidth = 3; g.setLineDash([13, 9]); slab(g, L.pad.x, L.pad.y, L.pad.w, L.pad.h, 4); g.stroke(); g.setLineDash([]); block(g, 'TAP A CARD TO WORK ON IT', L.pad.x + 20, L.pad.y, 17 * u + 2, L.pad.w - 40, L.pad.h, C.ink, { align: 'center', middle: true }); }
+    if (card) {
+      const P = L.pad, X = P.x + P.w / 2, Y = P.y + P.h / 2, B = L.call, q = this.glide(card.id, 'pad', X, Y, P.h, now, now - this.callAt < .5 && { x: B.x + B.w / 2, y: B.y + B.h / 2, h: B.h * .8 }), k = q.h / P.h, a = now - this.knockAt, hit = !this.calm && a >= .05 && a < .25 ? Math.sin((a - .05) / .2 * Math.PI) : 0, worry = !this.calm && card.fire == null && card.s <= 5 ? Math.sin(now * 47) * 1.5 : 0;
+      g.save(); g.translate(q.x + worry, q.y + hit * 5 * u); g.rotate(hit * .012); g.scale(k * (1 + hit * .012), k * (1 - hit * .03)); g.translate(-X, -Y); this.bigCard(card, P, s, now); g.restore();
+    }
+    else { const n = now - this.nudge < .9 && Math.sin((now - this.nudge) * 20) > 0; if (n) { g.fillStyle = '#ffd24a'; slab(g, L.pad.x, L.pad.y, L.pad.w, L.pad.h, 4); g.fill(); } g.strokeStyle = C.ink; g.lineWidth = 3; g.setLineDash([13, 9]); slab(g, L.pad.x, L.pad.y, L.pad.w, L.pad.h, 4); g.stroke(); g.setLineDash([]); if (!this.acts.some(a => a.k === 'sorted' || (a.k === 'drive' && now - a.t < .9))) block(g, 'TAP A CARD TO WORK ON IT', L.pad.x + 20, L.pad.y, 17 * u + 2, L.pad.w - 40, L.pad.h, C.ink, { align: 'center', middle: true }); }
     // bays
     this.bays(L.slots, 3).forEach((b, i) => {
       this.hit(b, { zone: 'slot', i }); const it = s.items.find(q => q.l.t === 'slot' && q.l.o === s.you && q.l.i === i);
-      if (it) { this.thing(it, b.x + b.w / 2, b.y + b.h / 2 - 2, Math.min(b.h * .86, b.w / CARD * .9), now, this.glows(it)); this.hit(b, { item: it.id, kind: it.k, zone: 'slot', i }); }
+      if (it) { const q = this.glide(it.id, 'slot' + i, b.x + b.w / 2, b.y + b.h / 2 - 2, Math.min(b.h * .86, b.w / CARD * .9), now); this.thing(it, q.x, q.y, q.h, now, this.glows(it)); this.hit(b, { item: it.id, kind: it.k, zone: 'slot', i }); }
       else text(g, 'PARK IT', b.x + b.w / 2, b.y + b.h * .5, 9 * u + 1, '#9c5406', { align: 'center' });
     });
     // notes + next
@@ -320,12 +403,12 @@ export class View {
     if (it.lines.length === 1) block(g, 'THE REST IS MISSING. DROP IT ON A PHONE', tx, b.y + b.h * .19 + lh, 11 * k, tw, lh * .9, SVC_INK.fire, { middle: true });
     // stamped boxes
     const y = b.y + b.h * .66, h = b.h * .3, pw = b.w * .36; g.strokeStyle = C.cardShade; g.lineWidth = 2.5; g.strokeRect(tx, y, pw, h); g.strokeRect(tx + pw + 7, y, b.w - pw - 31, h);
-    if (it.place) { g.save(); g.translate(tx + h * .52, y + h / 2); this.slam(it.id + it.place, now, () => icon(g, it.place, 0, 0, h * .96, C.ink, -.08)); g.restore(); block(g, PLACES.find(p => p.id === it.place).name, tx + h * 1.02, y, 10 * k, pw - h * 1.04 - 2, h, C.ink, { middle: true, min: 5, weight: 1.1 }); }
+    if (it.place) { g.save(); g.translate(tx + h * .52, y + h / 2); this.slam(it.id + it.place, now, () => icon(g, it.place, 0, 0, h * .96, C.ink, -.08)); this.rubber(it.id + it.place, now, 0, 0, h * .96, C.ink); g.restore(); block(g, PLACES.find(p => p.id === it.place).name, tx + h * 1.02, y, 10 * k, pw - h * 1.04 - 2, h, C.ink, { middle: true, min: 5, weight: 1.1 }); }
     else text(g, 'WHERE?', tx + pw / 2, y + h / 2 - 6 * k, 12 * k, C.groundDark, { align: 'center', weight: 1.2 });
     const sx = tx + pw + 7, sw = b.w - pw - 31, list = [...it.done, ...it.svcs.filter(x => !it.done.includes(x))];
     if (!list.length) text(g, 'WHO GOES?', sx + sw / 2, y + h / 2 - 6 * k, Math.min(12 * k, sw / 7), C.groundDark, { align: 'center', weight: 1.2 });
-    const q = Math.min(h * .9, sw / Math.max(3, list.length)); list.forEach((v, i) => { g.save(); g.translate(sx + q * (i + .5) + 2, y + h / 2); this.slam(it.id + v + it.svcs.includes(v), now, () => { g.globalAlpha = it.done.includes(v) ? .3 : 1; icon(g, v, 0, 0, q * .92, SVC_INK[v], (hash(i + it.s * 0 + v.length) - .5) * .25); }); g.restore(); if (it.done.includes(v)) icon(g, 'check', sx + q * (i + .5), y + h / 2, q * .7, SVC_INK.medic); });
-    it.keys.forEach((id, i) => { const key = ALL_KEYS.find(z => z.id === id), h2 = b.h * .31, kx = b.x + b.w - 8 - h2 * .4 - i * h2 * .72, ky = b.y + b.h + h2 * .16; keyArt(g, key.svc, kx, ky, h2, .12 - i * .06); this.hit({ x: kx - h2 * .36, y: ky - h2 / 2, w: h2 * .72, h: h2 }, { do: { a: 'unkey', id } }); });
+    const q = Math.min(h * .9, sw / Math.max(3, list.length)); list.forEach((v, i) => { g.save(); g.translate(sx + q * (i + .5) + 2, y + h / 2); this.slam(it.id + v + it.svcs.includes(v), now, () => { g.globalAlpha = it.done.includes(v) ? .3 : 1; icon(g, v, 0, 0, q * .92, SVC_INK[v], (hash(i + it.s * 0 + v.length) - .5) * .25); }); if (!it.done.includes(v)) this.rubber(it.id + v, now, 0, 0, q * .92, SVC_INK[v]); g.restore(); if (it.done.includes(v)) icon(g, 'check', sx + q * (i + .5), y + h / 2, q * .7, SVC_INK.medic); });
+    it.keys.forEach((id, i) => { const key = ALL_KEYS.find(z => z.id === id), h2 = b.h * .31, kx = b.x + b.w - 8 - h2 * .4 - i * h2 * .72, ky = b.y + b.h + h2 * .16; const at = this.glide(id, 'card', kx, ky, h2, now); keyArt(g, key.svc, at.x, at.y, at.h, .12 - i * .06 + (1 - clamp((now - at.t) / .5, 0, 1)) * Math.sin(now * 24) * .3); this.hit({ x: kx - h2 * .36, y: ky - h2 / 2, w: h2 * .72, h: h2 }, { do: { a: 'unkey', id } }); });
     it.notes.forEach((n, i) => { const w = wordStamp(NOTES[n.n], 19 * k, INKS[n.ink]); g.save(); g.translate(b.x + b.w * (i ? .3 : .74), b.y + b.h * (i ? .02 : .06)); g.rotate(i ? -.07 : .06); this.slam(it.id + n.n + n.ink, now, () => { g.fillStyle = C.card; slab(g, -w.w / 2, -w.h / 2, w.w, w.h, 3, 1); g.fill(); g.drawImage(w.c, -w.w / 2, -w.h / 2, w.w, w.h); }); g.restore(); });
     if (it.fire != null) this.flames(b.x, b.y + b.h * .42, b.w, b.h * .62, it.fire, now, it.id);
   }
@@ -346,7 +429,9 @@ export class View {
     let y = T.y + 5; const hs = clamp(11 * u + 1, 9, 17), hb = s.coach ? 0 : block(g, this.hint(s), T.x + 10, y + 3, hs, T.w - 20, hs * 2.6, C.lamp, { min: 7, weight: 1.15 }); y += s.coach ? 3 : Math.max(hs, hb) + 12;
     if (tools.length > 1) { const w = (T.w - 12) / tools.length, h = Math.max(30, 36 * u); tools.forEach((t, i) => { const b = { x: T.x + 6 + i * w, y, w: w - 5, h }, on = t === this.tab; const ask = this.pad(s) && this.wants(s, this.pad(s)) === t && !on && Math.sin(now * 6) > -.3; this.button(b, t, { fill: on ? C.ground : ask ? '#ffd24a' : '#7a5580', color: on || ask ? C.ink : C.card }); this.hit(b, { tab: t }); }); y += h + 9; }
     const b = { x: T.x + 6, y, w: T.w - 12, h: T.y + T.h - y - 6 }, code = this.me(s).tools.find(t => t.startsWith(this.tab)) || '', half = /\d/.test(code) ? +code.slice(-1) : null;
-    this[this.tab](s, b, half, now);
+    const key = this.me(s).tools.join(); if (key !== this.toolKey) { if (this.toolKey) this.toolAt = now; this.toolKey = key; this.tabWas = this.tab; } else if (this.tab !== this.tabWas) { this.tabAt = now; this.tabSide = tools.indexOf(this.tab) > tools.indexOf(this.tabWas) ? 1 : -1; this.tabWas = this.tab; }
+    const up = this.calm ? 1 : clamp((now - this.toolAt) / .45, 0, 1), side = this.calm ? 1 : clamp((now - this.tabAt) / .17, 0, 1); if (up === 1 && side === 1) return this[this.tab](s, b, half, now);
+    g.save(); g.beginPath(); g.rect(T.x - 4, y - 2, T.w + 8, this.H - y + 2); g.clip(); g.translate((1 - out(side)) * this.tabSide * T.w * .3 || 0, (1 - over(up)) * b.h); this[this.tab](s, b, half, now); g.restore();
   }
   map(s, b, half) {
     const g = this.ctx, list = PLACES.filter(p => half == null || p.half === half), wide = b.w / b.h, cols = list.length === 8 ? (wide > .85 ? 4 : 2) : wide > 2.6 ? 4 : 2, rows = list.length / cols, w = b.w / cols, h = b.h / rows, card = s.items.find(i => i.l.t === 'pad' && i.l.o === s.you);
@@ -376,7 +461,7 @@ export class View {
     const list = ALL_KEYS.filter(k => (half == null || k.half === half) && (KEYS.includes(k) || s.items.some(i => i.id === k.id))), cols = { 10: 5, 6: 3 }[list.length] || 4, rows = Math.ceil(list.length / cols), need = card && this.wants(s, card) === 'keys' ? this.lacking(card) : null, w = kb.w / cols, h = kb.h / rows; this.hit(kb, { zone: 'hook' }); g.fillStyle = C.lamp; slab(g, kb.x, kb.y, kb.w, kb.h, 81, 2); g.fill();
     list.forEach((k, i) => {
       const cx = kb.x + (i % cols + .5) * w, y = kb.y + (i / cols | 0) * h, it = s.items.find(q => q.id === k.id), home = it?.l.t === 'hook', sz = Math.min(h * .8, w * 1.15); g.fillStyle = C.ink; g.beginPath(); g.arc(cx, y + 8, 4.5, 0, 7); g.fill();
-      if (home) { const yes = need?.includes(k.svc); g.globalAlpha = need && !yes ? .35 : 1; if (yes) { g.fillStyle = '#ffd24a'; slab(g, cx - w * .46, y + 3, w * .92, h - 8, i, 2); g.fill(); } keyArt(g, k.svc, cx, y + sz / 2 + 10 - (yes ? Math.abs(Math.sin(now * 4 + i)) * 3 : 0), sz, (i % 2 ? -.05 : .06)); g.globalAlpha = 1; this.hit({ x: cx - w / 2, y, w, h }, { item: k.id, kind: 'key', zone: 'hook' }); }
+      if (home) { const yes = need?.includes(k.svc); g.globalAlpha = need && !yes ? .35 : 1; if (yes) { g.fillStyle = '#ffd24a'; slab(g, cx - w * .46, y + 3, w * .92, h - 8, i, 2); g.fill(); } const at = this.glide(k.id, 'hook', cx, y + sz / 2 + 10 - (yes ? Math.abs(Math.sin(now * 4 + i)) * 3 : 0), sz, now), sw2 = now - at.t; keyArt(g, k.svc, at.x, at.y, at.h, (i % 2 ? -.05 : .06) + (sw2 < 1.2 && !this.calm ? Math.sin(sw2 * 15) * .4 * (1 - sw2 / 1.2) : 0)); g.globalAlpha = 1; this.hit({ x: cx - w / 2, y, w, h }, { item: k.id, kind: 'key', zone: 'hook' }); }
       else { g.globalAlpha = .5; icon(g, k.svc, cx, y + h * .44, sz * .42, C.ink); g.globalAlpha = 1; text(g, card?.keys.includes(k.id) ? 'ON IT' : it ? 'LOOSE' : 'OUT', cx, y + h * .44 + sz * .28, clamp(h * .1, 7, 13), C.ink, { align: 'center' }); }
     });
     const q = wide ? { x: b.x + b.w - sw, y: b.y + 4, w: sw, h: sh - 8 } : { x: b.x, y: b.y + b.h - sh, w: sw, h: sh - 4 }, ok = card && card.place && card.keys.length && card.fire == null;
@@ -385,16 +470,19 @@ export class View {
   }
 
   call(s, now) {
+    const g = this.ctx, L = this.L, b = L.call, c = s.call, open = this.calm ? 1 : clamp((now - this.callIn) / .24, 0, 1); if (open < 1) { const k = Math.max(.08, over(open)), px = L.phone.x + L.phone.w / 2, py = L.phone.y + L.phone.h * .42; g.save(); g.translate(px, py); g.scale(k, k); g.translate(-px, -py); this.callArt(s, now); return g.restore(); } this.callArt(s, now);
+  }
+  callArt(s, now) {
     const g = this.ctx, L = this.L, b = L.call, c = s.call; g.fillStyle = SVC_INK.fire; slab(g, b.x, b.y, b.w, b.h, 44, 3); g.fill(); this.hit(b, { zone: 'none' });
     const hh = clamp(b.h * .13, 26, 52); icon(g, 'phone', b.x + hh * .75, b.y + hh * .6, hh * .95, '#ffffff', Math.sin(now * 16) * .05); const uw = s.coach ? 0 : Math.max(86, hh * 2.6), ub = { x: b.x + b.w - uw - 10, y: b.y + 7, w: uw, h: hh - 6 }; if (uw) { this.button(ub, 'HANG UP', { size: Math.min(15, hh * .34) }); this.hit(ub, { do: { a: 'hangup' }, zone: 'none', m: 4 }); }
-    const z = fit('WRITE DOWN TWO', hh * .46, b.w - hh * 1.6 - uw - 20, 60).size; text(g, c.picked.length ? 'ONE MORE' : 'WRITE DOWN TWO', b.x + hh * 1.45, b.y + hh * .36, z, '#fff', { weight: 1.3 });
+    const z = fit('WRITE DOWN TWO', hh * .46, b.w - hh * 1.6 - uw - 20, hh * .5).size; text(g, c.picked.length ? 'ONE MORE' : 'WRITE DOWN TWO', b.x + hh * 1.45, b.y + hh * .36, z, '#fff', { weight: 1.3 });
     g.fillStyle = '#ffd24a'; g.fillRect(b.x + 10, b.y + hh + 3, (b.w - 20) * clamp(c.left, 0, 1), 5);
     const y = b.y + hh + 14, rh = (b.h - hh - 20) / 4;
-    c.lines.forEach((l, i) => { const a = this.fresh(`call${l}${s.you}`, now), q = { x: b.x + 9, y: y + i * rh, w: b.w - 18, h: rh - 6 }, on = c.picked.includes(i), shown = l.slice(0, Math.ceil(a * 60)); g.fillStyle = C.ink; slab(g, q.x, q.y + 3, q.w, q.h, i + 20, 1.5); g.fill(); g.fillStyle = on ? C.lamp : '#fff'; slab(g, q.x, q.y, q.w, q.h, i + 20, 1.5); g.fill();
-      const f = fit(l, clamp(rh * .34, 10, 21), q.w - 24, q.h - 4, 7); let left = shown.length; f.lines.forEach((ln, k) => { text(g, ln.slice(0, Math.max(0, left)), q.x + 12, q.y + (q.h - f.lines.length * f.size * 1.42 + f.size * .42) / 2 + k * f.size * 1.42, f.size, C.ink, { weight: 1.1 }); left -= ln.length + 1; }); this.hit(q, { do: { a: 'pick', i }, zone: 'none' }); });
+    c.lines.forEach((l, i) => { const a = this.fresh(`call${l}${s.you}`, now), q = { x: b.x + 9, y: y + i * rh, w: b.w - 18, h: rh - 6 }, on = c.picked.includes(i), shown = l.slice(0, Math.ceil(a * 60)); g.fillStyle = C.ink; slab(g, q.x, q.y + 3, q.w, q.h, i + 20, 1.5); g.fill(); const in_ = this.down && inBox(q, this.down.x, this.down.y); if (in_) q.y += 3; g.fillStyle = on ? C.lamp : '#fff'; slab(g, q.x, q.y, q.w, q.h, i + 20, 1.5); g.fill(); if (!on) this.seen.delete('ink' + i + l);
+      const f = fit(l, clamp(rh * .34, 10, 21), q.w - 24, q.h - 4, 7); let left = shown.length; f.lines.forEach((ln, k) => { text(g, ln.slice(0, Math.max(0, left)), q.x + 12, q.y + (q.h - f.lines.length * f.size * 1.42 + f.size * .42) / 2 + k * f.size * 1.42, f.size, C.ink, { weight: 1.1 }); const pw = measure(ln, f.size); if (on) { const p = this.calm ? 1 : clamp(this.fresh('ink' + i + l, now) / .22 - k * .5, 0, 1), y1 = q.y + (q.h - f.lines.length * f.size * 1.42 + f.size * .42) / 2 + k * f.size * 1.42 + f.size * 1.2; if (p) { g.strokeStyle = INKS[this.me(s).ink]; g.lineWidth = Math.max(2, f.size * .16); g.lineCap = 'round'; g.beginPath(); g.moveTo(q.x + 11, y1); g.quadraticCurveTo(q.x + 12 + pw * p * .5, y1 - 2.5, q.x + 12 + pw * p, y1 + 1); g.stroke(); } } left -= ln.length + 1; }); this.hit(q, { do: { a: 'pick', i }, zone: 'none' }); });
   }
   bannerArt(s, now) {
-    const g = this.ctx, b = this.L.belt, a = this.fresh('ban' + s.banner.id, now), f = fit(s.banner.text, 27 * this.L.u + 3, this.W - 60, b.h * .42, 11), lh = f.size * 1.42, h = f.lines.length * lh + 20, y = b.y + b.h - h * .45;
+    const g = this.ctx, b = this.L.belt, a = this.fresh('ban' + s.banner.id, now), f = fit(s.banner.text, 27 * this.L.u + 3, this.W - 60, b.h * .42, 11), lh = f.size * 1.42, h = f.lines.length * lh + 20, y = s.call ? this.L.call.y - h - 4 : b.y + b.h - h * .45;
     g.save(); g.translate(this.W / 2, y + h / 2); g.rotate(-.03); const k = a < .12 ? 2 - a / .12 : 1; g.scale(k, k); const w = Math.max(...f.lines.map(l => measure(l, f.size))) + 44; g.fillStyle = '#ffd24a'; slab(g, -w / 2, -h / 2, w, h, 12, 4); g.fill(); g.strokeStyle = C.ink; g.lineWidth = 5; g.stroke(); f.lines.forEach((l, i) => text(g, l, 0, -h / 2 + 14 + i * lh, f.size, C.ink, { align: 'center', weight: 1.4 })); g.restore();
   }
   blackout(s, now, p) {
@@ -402,7 +490,7 @@ export class View {
     d.globalCompositeOperation = 'destination-out'; const r = Math.min(this.W, this.H) * .24, hole = (x, y, r) => { for (const [k, a] of [[1, .5], [.78, 1]]) { d.fillStyle = `rgba(0,0,0,${a})`; d.beginPath(); d.ellipse(x, y, r * k, r * k * .94, 0, 0, 7); d.fill(); } };
     const q = p || { x: this.W / 2, y: L.pad.y + L.pad.h / 2 }; hole(q.x, q.y, r); if (this.me(s).ring && Math.sin(now * 14) > 0) hole(L.phone.x + L.phone.w / 2, L.phone.y + L.phone.h * .42, L.phone.w * .5);
     for (const i of s.items) if (i.fire != null && (i.l.o === s.you || i.l.t === 'belt')) { const f = i.l.t === 'belt' ? (mod((this.pos.get(i.id) ?? i.l.p) - this.seat(s) + .5, s.players.length) - .5) * this.W : L.pad.x + L.pad.w / 2; hole(f, i.l.t === 'belt' ? L.belt.y + L.belt.h / 2 : L.pad.y + L.pad.h / 2, r * (.6 + .08 * Math.sin(now * 17))); }
-    this.ctx.drawImage(c, 0, 0, this.W, this.H);
+    const a = now - this.darkAt; this.ctx.globalAlpha = this.calm ? 1 : a < .07 ? .8 : a < .22 ? .15 : a < .34 ? .9 : a < .5 ? .35 : 1; this.ctx.drawImage(c, 0, 0, this.W, this.H); this.ctx.globalAlpha = 1;
   }
 
   // Cut every stamp this room will need while people wait in the lobby, one screen per frame.
@@ -413,6 +501,7 @@ export class View {
     const card = (id, place, l, o = {}) => ({ id, k: 'card', l, lines: ['A', 'B'], place, svcs: [], done: [], keys: [], notes: [], f: .5, s: 30, fire: null, ...o });
     for (const t of tools) { yield { ...base, players: crew(t, {}), items: [] }; yield { ...base, players: crew(t, { ring: true }), items: KEYS.map(k => ({ id: k.id, k: 'key', svc: k.svc, l: { t: 'hook' } })) }; }
     for (const p of PLACES) yield { ...base, players: crew(tools[0], {}), items: [card('c1', p.id, { t: 'pad', o: you }), card('c2', p.id, { t: 'belt', p: .5 }), card('c3', p.id, { t: 'slot', o: you, i: 0 })] };
+    for (const v of SERVICES) truck(this.ctx, v, -999, -999, 70 * this.L.u);
     for (const v of SERVICES) yield { ...base, players: crew(tools[0], {}), items: [card('c1', null, { t: 'pad', o: you }, { svcs: [v], keys: [KEYS.find(k => k.svc === v).id], fire: .5 }), card('c2', null, { t: 'belt', p: .5 }, { svcs: [v] }), { id: KEYS.find(k => k.svc === v).id, k: 'key', svc: v, l: { t: 'belt', p: .3 } }] };
     yield { ...base, players: crew(tools[0], {}), items: [{ id: 'm0', k: 'mug', l: { t: 'belt', p: .5 } }, { id: 'r1', k: 'raccoon', hits: 0, ate: 0, l: { t: 'belt', p: .2 } }], call: { lines: ['A'], picked: [], left: 1 } };
   }
